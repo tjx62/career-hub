@@ -28,7 +28,7 @@ STATUS_ENUM = ["matrix", "tailored", "applied", "screen", "interview",
                "offer", "closed", "excluded", "hold"]
 
 URL_RE = re.compile(r"https?://\S+")
-LINKEDIN_ID_RES = [re.compile(r"LinkedIn\s+(?:posting\s+|id\s+)?(\d{6,})", re.I),
+LINKEDIN_ID_RES = [re.compile(r"LinkedIn\s+(?:posting\s+|id\s+|saved\s+(?:job\s+)?|job\s+)?#?\s*(\d{6,})", re.I),
                    re.compile(r"/jobs/view/(\d{6,})")]
 ID_RE = re.compile(r"^J-\d{3}$")
 
