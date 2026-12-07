@@ -1,0 +1,20 @@
+# Deny-by-default (plan D10): nothing is tracked unless explicitly allowlisted below.
+*
+!*/
+!.gitignore
+!.gitattributes
+!README.md
+!LICENSE
+!requirements.txt
+!career.py
+!engine/**
+!templates/**
+!docs/**
+!examples/**
+!tests/**
+!scripts/**
+__pycache__/
+*.pyc
+tests/_tmp/
+.DS_Store
+Thumbs.db
