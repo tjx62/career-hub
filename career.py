@@ -147,7 +147,11 @@ def cmd_check(args) -> int:
     print("config: ok" if (ws / "career.toml").exists() else "config: (no career.toml)")
     rep = tracker_mod.parse_tracker(ws / "jobs" / "tracker.md")
     print(rep.summary())
-    vault = resolve_vault(args, cfg)
+    vault = resolve_vault(args, cfg, required=False)
+    if vault is None:
+        # no vault configured is fine for tracker+compose work (fresh users have none)
+        print("vault: (not configured - set vault_dir in career.toml for hub sync)")
+        return 0
     print(f"vault: {vault}")
     s = parse_settings(vault / "Career Settings.md")
     print(f"settings: ok (dream={len(s.dream_companies)}, never={len(s.never_work_for)}, "

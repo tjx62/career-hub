@@ -22,7 +22,8 @@ LOCAL_PATH_RE = re.compile(r"[Cc]:[\\/][Uu]sers\b|/c/[Uu]sers\b")
 
 
 def git(*args: str, binary: bool = False):
-    out = subprocess.run(["git", *args], capture_output=True, check=True)
+    out = subprocess.run(["git", *args], capture_output=True, check=True,
+                         cwd=str(Path(__file__).resolve().parents[1]))
     return out.stdout if binary else out.stdout.decode("utf-8", "replace")
 
 
