@@ -141,7 +141,9 @@ class VaultSyncTests(unittest.TestCase):
         dash = self.vault / "Career Dashboard.md"
         self.assertTrue(dash.exists())
         ledger = json.loads((self.ws / "jobs" / ".vault-sync.json").read_text("utf-8"))
-        self.assertIn("Career Dashboard.md", ledger["files"])
+        self.assertIn(
+            "Career Dashboard.md",
+            ledger["vaults"][str(self.vault.resolve())]["files"])
         # hand-edit the generated file outside the sync -> next dry-run must SKIP it
         dash.write_text("# Career Dashboard\nhand-edited\n", encoding="utf-8", newline="\n")
         log2 = []

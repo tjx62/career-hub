@@ -306,21 +306,32 @@ def add_owner_frontmatter(text: str, owners: set[str]) -> tuple[str, bool]:
 
 # ---------------------------------------------------------------- file layer
 class Ledger:
-    """Hand-edit detection: hash per written vault file, stored in WS/jobs/.vault-sync.json."""
+    """Hand-edit detection: hash per generated vault file, stored in
+    WS/jobs/.vault-sync.json — KEYED BY VAULT PATH, because a scratch rehearsal against a
+    copied vault must never be misread as hand-edits of the real (Phase-1 lesson)."""
 
-    def __init__(self, path: Path):
-        import hashlib
-        self.path = path
+    def __init__(self, path: Path, vault: Path):
         if path.exists():
             self.data = json.loads(path.read_text(encoding="utf-8"))
         else:
-            self.data = {"version": 1, "files": {}, "tracker_hash": "", "last_sync": ""}
+            self.data = {"version": 2, "vaults": {}, "tracker_hash": "", "last_sync": ""}
+        self.vault_key = str(vault.resolve())
+        self.path = path
+        if "vaults" not in self.data:
+            # legacy flat layout (v1): entries were vault-agnostic and untrustworthy
+            # after a scratch run — discard rather than misattribute
+            self.data = {"version": 2, "vaults": {}, "tracker_hash": "", "last_sync": ""}
+        self.data.setdefault("vaults", {})
+        self.section = self.data["vaults"].setdefault(
+            self.vault_key, {"files": {}, "tracker_hash": "", "last_sync": ""})
 
     def prior_hash(self, rel: str) -> str | None:
-        return self.data.get("files", {}).get(rel)
+        return self.section.get("files", {}).get(rel)
 
     def record(self, rel: str, digest: str, tracker_hash: str) -> None:
-        self.data.setdefault("files", {})[rel] = digest
+        self.section.setdefault("files", {})[rel] = digest
+        self.section["tracker_hash"] = tracker_hash
+        self.section["last_sync"] = now_local()
         self.data["tracker_hash"] = tracker_hash
         self.data["last_sync"] = now_local()
 
@@ -337,7 +348,7 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
     companies = vault / "Companies"
     note_names = {p.stem for p in companies.glob("*.md")} if companies.exists() else set()
 
-    ledger = Ledger(context.workspace / "jobs" / ".vault-sync.json")
+    ledger = Ledger(context.workspace / "jobs" / ".vault-sync.json", context.vault)
     targets: dict[str, str] = {
         "Career Dashboard.md": render_dashboard(context, note_names),
         "Job Pipeline.md": render_pipeline(context, note_names),
