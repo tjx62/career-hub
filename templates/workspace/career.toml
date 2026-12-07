@@ -1,0 +1,13 @@
+# career-hub workspace config — PRIVATE; keep this file out of any shared repo.
+
+# vault_dir = "<path to your Obsidian Career folder>"   # enables sync-vault auto-run
+
+[engine]
+max_pages = 2           # resume page limit for the pypdf gate
+
+[jobs]
+save_jd = false         # when true, JD capture writes jobs/jd/J-xxx.md (private, never mirrored)
+
+[filters]
+comp_floor = 130        # USD base floor, $K
+exclude_keywords = ["consulting", "msp", "mssp"]

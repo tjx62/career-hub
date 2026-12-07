@@ -1,0 +1,14 @@
+# career-hub workspace config — PRIVATE, never committed to the public repo.
+# Example workspace: vault sync disabled until you set your own vault dir.
+
+# vault_dir = "%USERPROFILE%/OneDrive/Documents/SecondBrain/Career"
+
+[engine]
+max_pages = 2           # resume page limit for the pypdf gate
+
+[jobs]
+save_jd = false         # when true, JD capture writes jobs/jd/J-xxx.md (private)
+
+[filters]
+comp_floor = 130        # USD base floor, $K
+exclude_keywords = ["consulting", "msp", "mssp"]
