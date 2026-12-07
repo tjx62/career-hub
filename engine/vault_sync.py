@@ -62,6 +62,17 @@ def esc(cell: str) -> str:
     return redact(cell).replace("|", "\\|").replace("\n", " ").strip()
 
 
+def clean_next_cell(cell: str) -> str:
+    """Renderer polish: strip URLs (they live in the dedicated Link column) and any
+    dangling label/bold debris around them — e.g. 'X; **canonical apply URL: ' -> 'X'."""
+    s = re.sub(r"https?://\S+", "", cell)
+    s = re.sub(r"\bcanonical apply url:\s*\*{0,2}", "", s, flags=re.I)
+    s = s.replace("**", "")
+    s = re.sub(r"^\s*[;:,*-]+\s*", "", s)
+    s = re.sub(r"\s*[;:,*-]+$", "", s)
+    return s.strip() or "—"
+
+
 def now_local() -> str:
     return datetime.now(timezone.utc).astimezone().replace(microsecond=0).isoformat()
 
@@ -193,7 +204,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
         status = r.status
         if r.action_notes.strip().lower().startswith("user-decide"):
             status = f"{status} · user-decide"
-        next_cell = esc(re.sub(r"https?://\S+", "", r.cells[6]).strip(" ;,*")) or "—"
+        next_cell = clean_next_cell(r.cells[6])
         comp = esc(r.cells[3]) or "TBD"
         lines.append(f"| {esc(r.id)} | {_company_link(r, note_names)} | {esc(r.role)} | {comp} | "
                      f"{tag} | {esc(status)} | {next_cell} |")
@@ -225,7 +236,7 @@ def render_pipeline(ctx: SyncContext, note_names: set[str]) -> str:
               "| ID | Company | Role | Comp | Lane | Status | Next |",
               "|---|---|---|---|---|---|---|"]
     for r in pending:
-        nxt = esc(re.sub(r"https?://\S+", "", r.cells[6]).strip(" ;,*")) or "—"
+        nxt = clean_next_cell(r.cells[6])
         lines.append(f"| {esc(r.id)} | {_company_link(r, note_names)} | {esc(r.role)} | {esc(r.cells[3])} | "
                      f"{esc(r.cells[4])} | {esc(r.status)} | {nxt} |")
     names = sorted({r.company for r in excluded})

@@ -93,14 +93,17 @@ Expected:
 workspace: <your-home>\career-workspace
 config: ok
 tracker: <your-home>\career-workspace\jobs\tracker.md
-rows: 10 (applied=1, excluded=1, matrix=7, tailored=1)
-findings: 0 error(s), 3 warning(s)
-  [WARNING] W-SECTION: table block interrupted by prose/heading at line 22: '*(Rows live in ONE contiguous table: a blank line inside the table strands the rows'
-  ...
+rows: 10 (applied=1, excluded=1, matrix=6, tailored=2)
+findings: 0 error(s), 4 warning(s)
+  [WARNING] W-SECTION: table block interrupted by prose/heading at line 21: '*(Rows live in ONE contiguous table: a blank line inside the table strands the rows'
+  [WARNING] W-DUPURL: url shared by J-002, J-006: https://boards.example.com/ecc/staff-777
+  [WARNING] W-SAMEROLE: company/title pair shared by J-002, J-005, J-006 with different reqs: example cloud co | staff security engineer
+  [WARNING] W-LINKEDIN: LinkedIn id 4458902275 cited by J-022, J-024
+vault: (not configured - set vault_dir in career.toml for hub sync)
 ```
 
-(No vault configured → the vault/mirror section is skipped; settings checks run once you
-set `vault_dir`.)
+(No vault configured → the vault/mirror checks are skipped; settings checks run once you
+set `vault_dir`. The four warnings are the fixture's deliberate dedupe test-cases.)
 
 ## 7 · Make it yours
 
