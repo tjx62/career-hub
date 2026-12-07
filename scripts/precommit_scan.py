@@ -51,7 +51,10 @@ def main() -> int:
                 continue  # deleted from disk after staging; staged mode covers it
             raw = path.read_bytes()
         else:
-            raw = git("show", f":{name}", binary=True)
+            out = subprocess.run(["git", "show", f":{name}"], capture_output=True)
+            if out.returncode != 0:
+                continue  # staged deletion / intent-to-add edge; nothing readable
+            raw = out.stdout
         text = raw.decode("utf-8", "replace")
         low = text.lower()
         for term in terms:

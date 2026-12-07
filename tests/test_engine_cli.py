@@ -27,20 +27,20 @@ SETTINGS_NEVER = "```yaml\ndream_companies: []\nnever_work_for:\n  - Broken Tabl
 
 class ComposeGeneralizationTests(unittest.TestCase):
     def test_cloud_lane_matches_golden_byte_for_byte(self):
-        res = compose_mod.run_compose(EXAMPLE, "cloud", outdir=REPO / "tests" / "_tmp",
-                                      verbose=False)
-        self.assertEqual(Path(res["md"]).read_bytes(), GOLDEN_CLOUD.read_bytes())
+        with tempfile.TemporaryDirectory() as td:
+            res = compose_mod.run_compose(EXAMPLE, "cloud", outdir=Path(td), verbose=False)
+            self.assertEqual(Path(res["md"]).read_bytes(), GOLDEN_CLOUD.read_bytes())
 
     def test_platform_lane_matches_golden_byte_for_byte(self):
-        res = compose_mod.run_compose(EXAMPLE, "platform", outdir=REPO / "tests" / "_tmp",
-                                      verbose=False)
-        self.assertEqual(Path(res["md"]).read_bytes(), GOLDEN_PLATFORM.read_bytes())
+        with tempfile.TemporaryDirectory() as td:
+            res = compose_mod.run_compose(EXAMPLE, "platform", outdir=Path(td), verbose=False)
+            self.assertEqual(Path(res["md"]).read_bytes(), GOLDEN_PLATFORM.read_bytes())
 
     def test_pypdf_gate_passes_on_example(self):
-        res = compose_mod.run_compose(EXAMPLE, "cloud", outdir=REPO / "tests" / "_tmp",
-                                      verbose=False)
-        self.assertTrue(res["ok"])
-        self.assertLessEqual(res["pages"], 2)
+        with tempfile.TemporaryDirectory() as td:
+            res = compose_mod.run_compose(EXAMPLE, "cloud", outdir=Path(td), verbose=False)
+            self.assertTrue(res["ok"])
+            self.assertLessEqual(res["pages"], 2)
 
     def test_verify_gate_accepts_golden(self):
         self.assertTrue(compose_mod.verify(EXAMPLE, "cloud", GOLDEN_CLOUD, None))

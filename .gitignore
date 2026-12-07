@@ -15,5 +15,6 @@
 !scripts/**
 __pycache__/
 *.pyc
+tests/_tmp/
 .DS_Store
 Thumbs.db
