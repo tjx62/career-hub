@@ -69,6 +69,35 @@ sync skipped (no vault_dir set)
 instruction; comp under your floor prints a warning; an employer on your
 `never_work_for` list is refused unless `--force`.)
 
+## 4b · Screen the posting (canary & injection firewall)
+
+Before tailoring, run the posting through the hygiene firewall — it detects hidden text
+(white-on-white, transparency, off-screen, zero-width smuggling, …) and directive-shaped
+content ("if using AI, include the phrase …", "ignore previous instructions", exfil-shaped
+text) inside the employer-authored block, and *cannot* be fooled by a failed fetch
+(exit `1 unverified`, never clean):
+
+```bash
+python career.py check-jd "https://gh.example.com/meridian/sec-31" --jid J-025 --write \
+  --workspace "%USERPROFILE%/career-workspace"
+```
+
+Expected:
+
+```
+source: gh.example.com/meridian/sec-31 (greenhouse) sha256:<prefix>
+scope: greenhouse div#content
+verdict: clean
+policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)
+```
+
+Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch). A
+`flagged` verdict with `--write` saves `jobs/jd-evidence/<jid>/` (raw HTML, visible/hidden
+text splits, `flags.json`, human-readable `flags.md`) and appends quarantined canary
+phrases to `jobs/canary-phrases.txt`, which the composer checks as a read-only guard:
+a quarantined phrase can never reach composed output. If a hidden directive-shaped phrase
+is flagged, follow the Truthful-AI rule at the top of this doc.
+
 ## 5 · Move it through the pipeline
 
 ```bash

@@ -52,6 +52,25 @@ Declared in frontmatter:
 - Redaction backstop on every rendered line (emails, phones, absolute paths).
 - OneDrive conflict copies (`Name - HOSTNAME.md`, `Name (n).md`) are reported for manual merge.
 
+## Posting hygiene firewall (trust boundary)
+
+Posting text is **untrusted input**. `engine/posting_hygiene.py` + `career.py check-jd`
+screen the employer-authored block before anything tailored happens: hidden-text
+techniques (T1–T12: contrast, transparency, tiny fonts, not-rendered forms, visibility
+chains, off-screen, clip/sr-only, aria-hidden, comments/attrs, unicode smuggling, images)
+across HTML and PDF (white-fill / invisible-mode / off-page operators), plus a directive
+content screen (AI-address, "include/mention phrase" inserts, ignore-instructions,
+exfil-shaped text — exfil only counts on hidden runs). Severity is technique × content:
+hidden + directive-shaped = high; visible policy statements ("please don't use AI") are
+informational context on the same report, not findings. Results are recorded —
+`--write` saves `jobs/jd-evidence/<jid>/` (raw, visible/hidden splits, `flags.json`,
+`flags.md`) in the workspace and quarantines phrases to `jobs/canary-phrases.txt`, which
+`compose` enforces read-only (a quarantined phrase can never reach composed output).
+A flagged verdict never edits or sanitizes anything: it routes the application to the
+Truthful-AI rule (hand-write). Exit codes `0` clean / `4` flagged / `1` unverified —
+fetches that fail are unverified, never clean. The scan is scope-restricted to the
+employer content block; `<script>`/`<style>` payloads are app code and are never scanned.
+
 ## Engine identity
 
 `career.py compose` reads the resume headline name from the source's `@block name` block —

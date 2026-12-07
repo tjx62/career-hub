@@ -204,6 +204,10 @@ def parse_tracker(path: Path) -> Report:
     for li, rs in by_li.items():
         if len(rs) > 1:
             rep.warn("W-LINKEDIN", f"LinkedIn id {li} cited by {', '.join(r.id for r in rs)}")
+    for row in rep.rows:
+        if row.status == "tailored" and "jd:flagged" in row.cells[8].casefold():
+            rep.warn("W-JDFLAG", f"{row.id}: posting flagged by the hygiene firewall while "
+                       f"being tailored - follow the Truthful-AI rule (hand-write)")
     return rep
 
 
