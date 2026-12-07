@@ -13,12 +13,9 @@ Sourcing & dedupe policy: dedupe key = normalized company | normalized title | c
 | J-003 | Acme Rocket Works | Principal Infrastructure Security Engineer | $220–240K | security | applied | recruiter screen scheduled; ATS: https://gh.example.com/rocket/eng-42 | Dec 2 | — |
 | J-022 | Sample State University | Security Engineer, Product Infrastructure | $207–283K | security | matrix | liveness recheck (LinkedIn id 4458902275); ATS: https://gh.example.com/ssu/prod-11 | — | page prints deadline 11/30/2026 |
 | J-024 | Sample State University | Security Engineer, Production Infra | $207–283K | security | matrix | consolidate with J-022 (LinkedIn saved 4458902275); ATS: https://gh.example.com/ssu/prod-12 | — | same posting mirrored on two boards |
-| J-006 | Example Cloud Co | Staff Security Engineer | $205–231K | platform | pending | same req mirrored; ATS: https://boards.example.com/ecc/staff-777 | — | dup URL + bad status test |
-
-| J-007 | Broken Table Co | Security Engineer | TBD | security | matrix | verify comp floor; ATS: https://gh.example.com/broken/sec-1 | — | row stranded after a blank line |
-
-## Excluded
-
-| ID | Company | Role | Comp | Lane variant | Status | Next action | Applied date | Notes |
-|---|---|---|---|---|---|---|---|---|
+| J-006 | Example Cloud Co | Staff Security Engineer | $205–231K | platform | matrix | same req mirrored; ATS: https://boards.example.com/ecc/staff-777 | — | dup URL test |
+| J-007 | Broken Table Co | Security Engineer | TBD | security | matrix | verify comp floor; ATS: https://gh.example.com/broken/sec-1 | — | comp unposted |
 | J-004 | Consulting R Us | Senior Security Consultant | $99K | security | excluded | none | — | MSP/MSSP consulting; excluded by rule |
+
+*(Rows live in ONE contiguous table: a blank line inside the table strands the rows
+that follow it out of markdown's rendered table — the parser flags that as E-CONTIGUITY.)*

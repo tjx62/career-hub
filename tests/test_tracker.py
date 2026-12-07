@@ -1,5 +1,6 @@
-"""Tests for engine.tracker against the fictional example fixture (plan 1.2)."""
+"""Tests for engine.tracker: valid showcase fixture + injected-broken variants (plan 1.2)."""
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,23 @@ from engine.tracker import normalize, parse_tracker, STATUS_ENUM  # noqa: E402
 FIXTURE = REPO / "examples" / "workspace" / "jobs" / "tracker.md"
 
 
+def parse_variant(mutation: str):
+    """Write a mutated copy of the fixture to a temp file and parse it."""
+    text = FIXTURE.read_text(encoding="utf-8")
+    if mutation == "stranded_row":
+        lines = text.splitlines()
+        idx = next(i for i, l in enumerate(lines) if l.lstrip().startswith("| J-007 "))
+        lines.insert(idx, "")
+        text = "\n".join(lines) + "\n"
+    elif mutation == "bad_status":
+        text = text.replace("| security | matrix | verify comp floor",
+                            "| security | pending | verify comp floor")
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "tracker.md"
+        p.write_text(text, encoding="utf-8", newline="\n")
+        return parse_tracker(p)
+
+
 class TrackerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -18,19 +36,31 @@ class TrackerTests(unittest.TestCase):
         cls.by_id = {r.id: r for r in cls.rep.rows}
 
     def test_row_count(self):
-        self.assertEqual(len(self.rep.rows), 8)
+        self.assertEqual(len(self.rep.rows), 9)
 
     def test_no_duplicate_ids_in_fixture_rows(self):
         ids = [r.id for r in self.rep.rows]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_contiguity_error_for_stranded_row(self):
-        # J-007 sits after a blank line and must be flagged
-        codes = [f[1] for f in self.rep.findings]
-        self.assertIn("E-CONTIGUITY", codes)
+    def test_clean_fixture_has_no_errors(self):
+        self.assertEqual(self.rep.errors, [], f"showcase fixture must be clean: {self.rep.errors}")
 
-    def test_row_after_blank_is_still_parsed(self):
-        self.assertIn("J-007", self.by_id)
+    def test_fixture_warns_dedupe_cases(self):
+        codes = {f[1] for f in self.rep.findings}
+        self.assertIn("W-DUPURL", codes)
+        self.assertIn("W-SAMEROLE", codes)
+        self.assertIn("W-LINKEDIN", codes)
+
+    def test_excluded_row_parsed(self):
+        self.assertEqual(self.by_id["J-004"].status, "excluded")
+
+    def test_escalation_statuses_supported(self):
+        self.assertEqual(self.by_id["J-003"].status, "applied")
+        self.assertEqual(self.by_id["J-002"].status, "tailored")
+
+    def test_status_matches_enum(self):
+        for r in self.rep.rows:
+            self.assertIn(r.status, STATUS_ENUM)
 
     def test_duplicate_url_warning(self):
         detail = [d for s, c, d in self.rep.findings if c == "W-DUPURL"]
@@ -46,8 +76,16 @@ class TrackerTests(unittest.TestCase):
         detail = [d for s, c, d in self.rep.findings if c == "W-LINKEDIN"]
         self.assertTrue(any("4458902275" in d for d in detail))
 
+    # ---- injected broken variants (temp files) --------------------------------
+    def test_contiguity_error_for_stranded_row(self):
+        rep = parse_variant("stranded_row")
+        codes = [f[1] for f in rep.findings]
+        self.assertIn("E-CONTIGUITY", codes)
+        self.assertIn("J-007", {r.id for r in rep.rows})
+
     def test_unknown_status_error(self):
-        detail = [d for s, c, d in self.rep.findings if c == "E-STATUS"]
+        rep = parse_variant("bad_status")
+        detail = [d for s, c, d in rep.findings if c == "E-STATUS"]
         self.assertTrue(any("pending" in d for d in detail))
 
     def test_status_enum_shape(self):
