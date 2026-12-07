@@ -47,7 +47,10 @@ def main() -> int:
         return 1
 
     email_re = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
-    allow_domains = ("example.com", "example.org", "example.net")
+    # example.com family = fictional sample data; users.noreply.github.com = the
+    # publish-safe author identity (the author rule REQUIRES it, so it is not a leak)
+    allow_domains = ("example.com", "example.org", "example.net",
+                     "users.noreply.github.com")
     phone_re = re.compile(r"\b\d{3}-\d{3}-\d{4}\b")
     path_re = re.compile(r"[Cc]:[\\/][Uu]sers\b|/c/[Uu]sers\b")
 
@@ -83,7 +86,7 @@ def main() -> int:
     for t in terms:
         if t.casefold() in low_hist:
             findings.append(f"denylist {t!r} in git history")
-    for m in email_re.findall(history):
+    for m in sorted(set(email_re.findall(history))):
         if m.rsplit("@", 1)[-1].casefold() not in allow_domains:
             findings.append(f"email {m!r} in git history")
     if path_re.search(history):
@@ -100,7 +103,7 @@ def main() -> int:
         gitleaks = os.environ.get("GITLEAKS_BIN", "gitleaks")
         for label, cmdargs in (
             ("history", ["detect", "--source", ".", "--no-banner", "--redact"]),
-            ("tree", ["dir", "--source", ".", "--no-banner", "--redact"]),
+            ("tree", ["detect", "--source", ".", "--no-git", "--no-banner", "--redact"]),
         ):
             r = subprocess.run([gitleaks, *cmdargs], capture_output=True, text=True)
             if r.returncode not in (0,):
