@@ -27,16 +27,30 @@ def git(*args: str, binary: bool = False):
 
 
 def main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="precommit_scan.py",
+                                 description="personal-data scan (staged by default; --all scans the whole tree)")
+    ap.add_argument("--all", action="store_true", help="scan every tracked/untracked git file, not just staged")
+    args = ap.parse_args()
     try:
         terms = [l.strip() for l in DENY_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
     except OSError as exc:
         print(f"FAIL: cannot read denylist {DENY_PATH}: {exc}", file=sys.stderr)
         return 1
 
-    names = [n for n in git("diff", "--cached", "--name-only", "-z").split("\0") if n]
+    if args.all:
+        names = [n for n in git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0") if n]
+    else:
+        names = [n for n in git("diff", "--cached", "--name-only", "-z").split("\0") if n]
     findings: list[tuple[str, str]] = []
     for name in names:
-        raw = git("show", f":{name}", binary=True)
+        if args.all:
+            path = Path(name)
+            if not path.is_file():
+                continue  # deleted from disk after staging; staged mode covers it
+            raw = path.read_bytes()
+        else:
+            raw = git("show", f":{name}", binary=True)
         text = raw.decode("utf-8", "replace")
         low = text.lower()
         for term in terms:
