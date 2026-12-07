@@ -181,6 +181,79 @@ def cmd_sync_vault(args) -> int:
     return 0
 
 
+def cmd_check_jd(args) -> int:
+    """check-jd: hygiene-check a job posting (canary + injection firewall). dry-run default."""
+    from engine import posting_hygiene as ph
+
+    ws = find_workspace(args.workspace)
+    try:
+        if args.file:
+            f = Path(args.file)
+            if not f.exists():
+                raise SystemExit(f"file not found: {f}")
+            data = f.read_bytes()
+            sha = __import__("hashlib").sha256(data).hexdigest()
+            if f.suffix.lower() == ".pdf":
+                rep = ph.scan_pdf(f, source=str(f.name))
+            else:
+                rep = ph.scan_html(data.decode("utf-8", "replace"),
+                                   board=getattr(args, "board", None), source=str(f.name))
+        else:
+            if not args.url:
+                raise SystemExit("check-jd needs a URL or --file")
+            kind, url, data = ph.fetch_posting(args.url)
+            sha = __import__("hashlib").sha256(data).hexdigest()
+            rep = ph.scan_html(data.decode("utf-8", "replace"), board=kind, source=url)
+    except ph.Unverified as exc:
+        print(f"UNVERIFIED: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        import json
+        print(json.dumps({
+            "source": rep.source, "kind": rep.kind, "sha256": rep.sha256[:12],
+            "verdict": rep.verdict, "scope": rep.scope_note,
+            "ai_policy": rep.ai_policy,
+            "findings": [f.__dict__ | {"directives": list(f.directives), "phrases": list(f.phrases)}
+                         for f in rep.findings]}, indent=2))
+    else:
+        print(f"source: {rep.source} ({rep.kind}) sha256:{rep.sha256[:12]}")
+        print(f"scope: {rep.scope_note or 'employer content block'}")
+        print(f"verdict: {rep.verdict}")
+        for f in rep.findings:
+            print(f"  [{f.severity.upper():6}] {f.fid} {f.technique} @ {f.locator}: {f.detail}"
+                  + (f" | directives: {','.join(f.directives)}" if f.directives else "")
+                  + (f" | phrases: {'; '.join(f.phrases)}" if f.phrases else ""))
+            print(f"           text: {f.text[:140]}")
+        for pol in rep.ai_policy:
+            print(f"  [  POLICY] {pol}")
+        print("policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)")
+
+    if args.write:
+        ev = ws / "jobs" / "jd-evidence" / (args.jid or rep.sha256[:12])
+        (ev / ".").mkdir(parents=True, exist_ok=True)
+        (ev / "raw.html" if args.file and not str(f).lower().endswith(".pdf") else ev / "raw.html"
+         ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
+        (ev / "visible.txt").write_text(rep.visible_text + "\n", encoding="utf-8", newline="\n")
+        (ev / "hidden.txt").write_text(rep.hidden_text + "\n", encoding="utf-8", newline="\n")
+        import json
+        (ev / "flags.json").write_text(json.dumps({
+            "source": rep.source, "kind": rep.kind, "sha256": rep.sha256,
+            "captured": rep.fetched_at, "verdict": rep.verdict, "scope": rep.scope_note,
+            "ai_policy": rep.ai_policy,
+            "findings": [f.__dict__ | {"directives": list(f.directives), "phrases": list(f.phrases)}
+                         for f in rep.findings]}, indent=2) + "\n", encoding="utf-8", newline="\n")
+        (ev / "flags.md").write_text(ph.render_flags_md(rep, args.jid), encoding="utf-8", newline="\n")
+        cp = ws / "jobs" / "canary-phrases.txt"
+        phrases = sorted({q for f in rep.findings for q in f.phrases})
+        with cp.open("a", encoding="utf-8", newline="\n") as fh:
+            for q in phrases:
+                fh.write(f"# {args.jid or rep.sha256[:12]} sha256:{rep.sha256[:12]}\n{q}\n")
+        print(f"evidence: {ev}")
+
+    return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="career.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -227,6 +300,16 @@ def main(argv=None) -> int:
     p.add_argument("--vault")
     p.add_argument("--no-sync", action="store_true")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("check-jd", help="canary & injection firewall: hygiene-check a posting (dry-run default)")
+    p.add_argument("url", nargs="?", help="posting URL (https, ATS allowlist)")
+    p.add_argument("--file", help="local posting HTML/PDF (offline path)")
+    p.add_argument("--jid", help="tracker id for the evidence folder name")
+    p.add_argument("--board", help="force board kind: greenhouse|ashby|lever")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--write", action="store_true", help="save raw + flags evidence into jobs/jd-evidence/")
+    p.add_argument("--workspace")
+    p.set_defaults(func=cmd_check_jd)
 
     p = sub.add_parser("check", help="validate tracker + settings + vault mirror staleness (read-only)")
     p.add_argument("--workspace")

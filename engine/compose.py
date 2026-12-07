@@ -167,6 +167,9 @@ def run_compose(workspace: Path, name: str, outdir: Path | None = None,
     stem = pick.get("output") or name
     out_dir = Path(outdir) if outdir else workspace / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
+    # canary & injection guard (read-only): quarantined phrases must never reach output
+    from engine import posting_hygiene as posting_hygiene_mod
+    posting_hygiene_mod.assert_no_canary(out_lines, posting_hygiene_mod.load_canary_phrases(workspace))
     md_path = out_dir / f"{stem}.md"
     md_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8", newline="\n")
 
