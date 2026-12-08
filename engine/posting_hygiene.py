@@ -284,13 +284,13 @@ class _HygieneParser(HTMLParser):
                 return v
         return default
 
-    def _css_rules_for(self, tag: str, classes: set) -> list[tuple[str, dict]]:
+    def _css_rules_for(self, tag: str, classes: set, eid: str | None = None) -> list[tuple[str, dict]]:
         rules = []
         for sel, props in self.css_rules:
             parts = re.findall(r"[.#]?[\w-]+", sel)
             for p in parts:
                 if (p.startswith(".") and p[1:] in classes) or \
-                   (p.startswith("#") and p[1:] == self._id) or \
+                   (p.startswith("#") and p[1:] == eid) or \
                    (not p[0] in ".#" and p == tag):
                     rules.append((sel, props))
                     break
@@ -304,7 +304,7 @@ class _HygieneParser(HTMLParser):
 
     def _push(self, tag: str, attrs: dict, raw_attrs: dict):
         style = dict(parse_inline_style(attrs.get("style", "")))
-        for sel, props in self._css_rules_for(tag, set(attrs.get("class", "").split())):
+        for sel, props in self._css_rules_for(tag, set(attrs.get("class", "").split()), attrs.get("id")):
             style = {**props, **style}
         parent_px = self._parent_px()
         # not-rendered (T4)
