@@ -1,0 +1,32 @@
+%%template name=developer
+%%description: Developer aesthetic: monospace prompt-style section titles and bullet labels in teal, serif body. Reads like a CLI output.
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.55in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[scaled=0.9]{beramono}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\pagestyle{empty}
+\definecolor{codeteal}{HTML}{0F6E5C}
+\definecolor{codetext}{HTML}{444444}
+\setlist[itemize]{leftmargin=20pt, topsep=2pt, itemsep=0.5pt, parsep=0pt, label={\ttfamily\color{codeteal}\small >}}
+\titleformat{\section}{\ttfamily\bfseries\color{codeteal}\normalsize}{}{0pt}{}[\vspace{-3pt}{\color{codetext}\titlerule[0.4pt]}]
+\titlespacing{\section}{0pt}{9pt}{3pt}
+\newcommand{\namestyle}[1]{{\fontsize{20}{24}\selectfont\bfseries #1\par}\vspace{1pt}}
+\newcommand{\headline}[1]{{\ttfamily\bfseries\color{codeteal} #1\par}}
+\newcommand{\contactline}[1]{{\ttfamily\small\color{codetext} #1\par}\vspace{-5pt}}
+\newcommand{\cvheading}[1]{\textbf{\large #1}\par\vspace{-4pt}}
+\newcommand{\cvdates}[1]{{\ttfamily\small #1}\par\vspace{-2pt}}
+\newcommand{\cvsub}[1]{\textbf{#1}\par\vspace{0pt}}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}

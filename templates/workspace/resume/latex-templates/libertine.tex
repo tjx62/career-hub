@@ -1,0 +1,30 @@
+%%template name=libertine
+%%description: Libre serif (Linux Libertine) throughout, warm burgundy section titles with dotted-look rule, old-style elegance.
+\documentclass[10.5pt,letterpaper]{article}
+\usepackage[margin=0.65in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{libertine}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\pagestyle{empty}
+\definecolor{burgundy}{HTML}{6E1E1E}
+\setlist[itemize]{leftmargin=15pt, topsep=2pt, itemsep=1pt, parsep=0pt, label={\color{burgundy}\textbullet}}
+\titleformat{\section}{\color{burgundy}\large\bfseries\itshape}{}{0pt}{}[\vspace{-4pt}{\titlerule[0.5pt]}]
+\titlespacing{\section}{0pt}{10pt}{4pt}
+\newcommand{\namestyle}[1]{\begin{center}{\fontsize{21}{25}\selectfont\bfseries #1}\end{center}\vspace{1pt}}
+\newcommand{\headline}[1]{\begin{center}{\color{burgundy}\bfseries #1}\end{center}}
+\newcommand{\contactline}[1]{\begin{center}\small\itshape #1\end{center}\vspace{-6pt}}
+\newcommand{\cvheading}[1]{\textbf{\large #1}\par\vspace{-4pt}}
+\newcommand{\cvdates}[1]{\textit{#1}\par\vspace{-2pt}}
+\newcommand{\cvsub}[1]{\textbf{#1}\par\vspace{0pt}}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}

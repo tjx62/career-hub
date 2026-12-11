@@ -1,0 +1,29 @@
+%%template name=classic
+%%description: Centered name, Times-style serif, small-caps sections with rules. Conservative and ATS-safe.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.7in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\pagestyle{empty}
+\setlist[itemize]{leftmargin=16pt, topsep=2pt, itemsep=1pt, parsep=0pt, label=\textbullet}
+\titleformat{\section}{\large\bfseries\scshape}{}{0pt}{}[\vspace{-2pt}\titlerule]
+\titlespacing{\section}{0pt}{10pt}{4pt}
+\newcommand{\namestyle}[1]{\begin{center}\Huge\bfseries #1\end{center}\vspace{1pt}}
+\newcommand{\headline}[1]{\begin{center}\large\bfseries #1\end{center}}
+\newcommand{\contactline}[1]{\begin{center}\small #1\end{center}\vspace{-6pt}}
+\newcommand{\cvheading}[1]{\textbf{\large #1}\par\vspace{-4pt}}
+\newcommand{\cvdates}[1]{\textit{#1}\par\vspace{-2pt}}
+\newcommand{\cvsub}[1]{\textbf{#1}\par\vspace{0pt}}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}

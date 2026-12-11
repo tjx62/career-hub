@@ -92,8 +92,26 @@ def cmd_compose(args) -> int:
     cfg = load_config(ws)
     max_pages = int(cfg.get("engine", {}).get("max_pages", 2))
     from engine import compose as compose_mod  # lazy: keeps --help dependency-free
-    res = compose_mod.run_compose(ws, args.name, outdir=args.outdir, max_pages=max_pages)
+    res = compose_mod.run_compose(ws, args.name, outdir=args.outdir, max_pages=max_pages,
+                                  template=args.template)
     return 0 if res["ok"] else 1
+
+
+def cmd_render_latex(args) -> int:
+    from engine import latex_render
+    ws = find_workspace(args.workspace)
+    search = [ws / "resume" / "latex-templates",
+              Path(__file__).resolve().parent / "templates" / "workspace" / "resume" / "latex-templates"]
+    tpl = latex_render.resolve_template([d for d in search if d.exists()] or search, args.template)
+    out = Path(args.out) if args.out else (ws / "resume" / "latex-out")
+    res = latex_render.render_md(Path(args.md), tpl, out)
+    if res["ok"] is None:
+        print(f"built {res['tex']} (.tex only — no LaTeX engine found)")
+    elif res["ok"]:
+        print(f"built {res['pdf']}")
+    else:
+        print(f"latex render FAILED for {res['tex']}"); return 1
+    return 0
 
 
 def cmd_verify(args) -> int:
@@ -269,7 +287,15 @@ def main(argv=None) -> int:
     p.add_argument("name", help="lane/job name: tailored/_<name>.md then <name>.md")
     p.add_argument("--workspace")
     p.add_argument("--outdir", help="override output dir (default <WS>/out)")
+    p.add_argument("--template", help="LaTeX template id under resume/latex-templates — additionally renders a styled .tex/.pdf (pypdf-gated)")
     p.set_defaults(func=cmd_compose)
+
+    p = sub.add_parser("render-latex", help="render any markdown resume through a LaTeX template (.tex + PDF)")
+    p.add_argument("--md", required=True, help="path to a composed resume markdown file")
+    p.add_argument("--template", required=True, help="template id under resume/latex-templates")
+    p.add_argument("--out", help="output dir (default <WS>/resume/latex-out)")
+    p.add_argument("--workspace")
+    p.set_defaults(func=cmd_render_latex)
 
     p = sub.add_parser("verify", help="byte-identical regression gate vs a golden md (composes into a temp dir)")
     p.add_argument("name")

@@ -1,0 +1,30 @@
+%%template name=compact
+%%description: Tight one-page-lean layout: 10pt, small margins, bold sections without rules, dense itemize. Maximizes content density.
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.45in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\pagestyle{empty}
+\setlist[itemize]{leftmargin=13pt, topsep=1pt, itemsep=0pt, parsep=0pt, label={\small\textbullet}}
+\titleformat{\section}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing{\section}{0pt}{6pt}{2pt}
+\newcommand{\namestyle}[1]{{\fontsize{18}{22}\selectfont\bfseries #1\par}}
+\newcommand{\headline}[1]{{\normalsize\bfseries #1\par}}
+\newcommand{\contactline}[1]{{\small #1\par}\vspace{-4pt}}
+\newcommand{\cvheading}[1]{\textbf{#1}\par\vspace{-5pt}}
+\newcommand{\cvdates}[1]{\textit{\small #1}\par\vspace{-3pt}}
+\newcommand{\cvsub}[1]{\textit{\small #1}\par\vspace{-1pt}}
+\setlength{\parskip}{0pt}
+\setlength{\parindent}{0pt}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}

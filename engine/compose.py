@@ -156,7 +156,8 @@ def pypdf_check(pdf_path: Path, expected_name: str, max_pages: int = 2):
 
 
 def run_compose(workspace: Path, name: str, outdir: Path | None = None,
-                max_pages: int = 2, verbose: bool = True) -> dict:
+                max_pages: int = 2, verbose: bool = True,
+                template: str | None = None) -> dict:
     """Full composition + docx/pdf build + pypdf gate. Returns a result dict."""
     src = workspace / "resume" / SOURCE_NAME
     pick_file = resolve_lane(workspace, name)
@@ -186,8 +187,28 @@ def run_compose(workspace: Path, name: str, outdir: Path | None = None,
         print(f"pypdf round-trip: pages={pages}, text-layer={'OK' if ok else 'FAIL'}")
         if not ok:
             sys.exit("compose: PDF validation FAILED")
+    # Optional styled-PDF stage: render the same markdown through a LaTeX template.
+    latex = {"tex": None, "pdf": None, "pages": None, "ok": None}
+    if template:
+        from engine import latex_render
+        search_dirs = [workspace / "resume" / "latex-templates",
+                       Path(__file__).resolve().parent.parent / "templates" / "workspace" / "resume" / "latex-templates"]
+        tpl_path = latex_render.resolve_template([d for d in search_dirs if d.exists()] or search_dirs, template)
+        l_res = latex_render.render_md(md_path, tpl_path, out_dir)
+        latex["tex"] = l_res.get("tex")
+        latex["pdf"] = l_res.get("pdf")
+        if l_res.get("ok") is False:
+            sys.exit(f"compose: LaTeX render FAILED ({tpl_path.name}) — see {l_res['tex']}")
+        if verbose:
+            print(f"latex render: {tpl_path.stem} -> {latex['tex']}")
+        if latex["pdf"] is not None:
+            l_pages, l_ok, _, _ = pypdf_check(latex["pdf"], expected_name, max_pages)
+            latex["pages"], latex["ok"] = l_pages, l_ok
+            if verbose:
+                print(f"latex pypdf round-trip: pages={l_pages}, text-layer={'OK' if l_ok else 'FAIL'}")
     return {"stem": stem, "md": md_path, "docx": docx_path, "pdf": pdf_path,
-            "lines": len(out_lines), "pages": pages, "ok": ok, "md_lines": out_lines}
+            "lines": len(out_lines), "pages": pages, "ok": ok, "md_lines": out_lines,
+            "latex": latex}
 
 
 def verify(workspace: Path, name: str, golden: Path, pdf: Path | None,

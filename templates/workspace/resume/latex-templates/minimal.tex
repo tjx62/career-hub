@@ -1,0 +1,30 @@
+%%template name=minimal
+%%description: Ultra-minimal: airy margins, gray small-caps section heads with no rules, dash bullets, light name. Let the content breathe.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{libertine}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\pagestyle{empty}
+\definecolor{graytxt}{HTML}{555555}
+\setlist[itemize]{leftmargin=12pt, topsep=1pt, itemsep=0.5pt, parsep=0pt, label={\color{graytxt}\textendash}}
+\titleformat{\section}{\normalsize\bfseries\scshape\color{graytxt}}{}{0pt}{}
+\titlespacing{\section}{0pt}{12pt}{3pt}
+\newcommand{\namestyle}[1]{\begin{center}{\fontsize{20}{24}\selectfont #1}\end{center}\vspace{2pt}}
+\newcommand{\headline}[1]{\begin{center}{\color{graytxt} #1}\end{center}}
+\newcommand{\contactline}[1]{\begin{center}{\color{graytxt}\small #1}\end{center}\vspace{-6pt}}
+\newcommand{\cvheading}[1]{\textbf{#1}\par\vspace{-3pt}}
+\newcommand{\cvdates}[1]{\textit{\color{graytxt}#1}\par\vspace{-2pt}}
+\newcommand{\cvsub}[1]{\textit{#1}\par\vspace{0pt}}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}

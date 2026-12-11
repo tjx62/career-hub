@@ -1,0 +1,28 @@
+%%template name=executive
+%%description: Senior-exec look: centered letter-spaced caps name, double rule under header, serif body, small-caps sections with double section rule.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\pagestyle{empty}
+\setlist[itemize]{leftmargin=18pt, topsep=2pt, itemsep=1pt, parsep=0pt, label=\textendash}
+\titleformat{\section}{\centering\large\bfseries\scshape}{}{0pt}{}[\vspace{-5pt}{\titlerule[1.1pt]}\vspace{1.2pt}{\titlerule[0.4pt]}]
+\titlespacing{\section}{0pt}{11pt}{5pt}
+\newcommand{\namestyle}[1]{\begin{center}{\Huge\bfseries\scshape #1}\end{center}\vspace{2pt}}
+\newcommand{\headline}[1]{\begin{center}{\large #1}\end{center}}
+\newcommand{\contactline}[1]{\begin{center}\small #1\end{center}\vspace{-6pt}}
+\newcommand{\cvheading}[1]{\textbf{\large #1}\par\vspace{-4pt}}
+\newcommand{\cvdates}[1]{\textit{#1}\par\vspace{-2pt}}
+\newcommand{\cvsub}[1]{\textbf{#1}\par\vspace{0pt}}
+\begin{document}
+\namestyle{%%NAME%%}
+
+\headline{%%HEADLINE%%}
+
+\contactline{%%CONTACT%%}
+
+%%BODY%%
+\end{document}
