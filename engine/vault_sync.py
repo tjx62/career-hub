@@ -191,6 +191,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
               (f"| Pipeline | **{len(ctx.rows)} postings tracked** · {len(captured)} canonical captured · "
                f"{len(pending)} pending (comp-TBD / ATS hunt / aggregator-only) — full table in [[Job Pipeline]] |"),
               "| Resume | see [[Apply Workflow]] — block bank + composer (compose/verify) |",
+              "| Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |",
               "| Alerts | see [[Find Jobs]] — alert setup and dedupe policy |",
               ""]
     queue = [r for r in (captured + pending)
@@ -212,7 +213,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
         names = ", ".join(sorted({r.company for r in excluded}))
         lines += ["", f"Excluded per settings/filters: {redact(names)}"]
     lines += ["", "## Hubs",
-              "[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · [[Career Reference]] · "
+              "[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · [[Template Gallery]] · [[Career Reference]] · "
               "Companies index lives in each [[Career Hub#Apply]] workflow step.",
               ""]
     return "\n".join(lines) + "\n"
