@@ -324,8 +324,8 @@ def apply_updates(text: str, updates: dict, path="<text>") -> str:
                     if re.match(r"^[ \t]+-([ \t]|\r?\n|$)", lines[j]):
                         j += 1
                         continue
-                    k = j  # blank/comment lines count only when another list item follows
-                    while k < close and (not lines[k].strip() or lines[k].lstrip().startswith("#")) and lines[k][:1] not in (" ", "\t"):
+                    k = j  # blank/comment lines (any indent) are inside the list only when another item follows; they go with it when it is replaced
+                    while k < close and (not lines[k].strip() or lines[k].lstrip().startswith("#")):
                         k += 1
                     if k > j and k < close and re.match(r"^[ \t]+-([ \t]|\r?\n|$)", lines[k]):
                         j = k

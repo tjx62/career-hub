@@ -239,6 +239,16 @@ class ReviewRound2Tests(Base):
             jobnote.format_value(float("nan"))
 
 
+class ReviewRound3Tests(Base):
+    def test_list_with_interior_comments_and_blanks(self):
+        for mid in ("  # keep\n", "# keep\n", "   \n", "\n"):
+            t = f"---\nsightings:\n  - old1\n{mid}  - old2\n# after\nrole: R\n---\nb\n"
+            out = jobnote.apply_updates(t, {"sightings": ["n"]})
+            f, _ = jobnote.parse_front_matter(out)
+            self.assertEqual(f["sightings"], ["n"], mid)
+            self.assertIn("# after\nrole: R\n---\nb\n", out)
+
+
 class WriteTests(Base):
     def test_update_roundtrip_on_disk(self):
         p = self.write()
