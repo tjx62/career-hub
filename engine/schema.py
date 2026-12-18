@@ -27,6 +27,9 @@ REQUIRED = ["schema", "id", "company", "role", "status"]
 LIST_FIELDS = {"sightings", "aliases", "tags"}
 DATE_FIELDS = ["found", "applied", "updated", "closed"]
 
+TEXT_FIELDS = ["id", "company", "role", "lane", "comp", "url", "next", "status",
+               "reached", "outcome", "source", "jd_flag"]
+
 ID_RE = re.compile(r"^J-(\d{3,})$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -64,8 +67,13 @@ def validate(fields: dict) -> list[str]:
     for k in REQUIRED:
         if fields.get(k) in (None, ""):
             out.append(f"missing required field {k!r}")
-    if fields.get("schema") not in (None, SCHEMA_VERSION):
+    sv = fields.get("schema")
+    if sv is not None and (isinstance(sv, bool) or sv != SCHEMA_VERSION):
         out.append(f"unsupported schema {fields.get('schema')!r} (this engine reads {SCHEMA_VERSION})")
+    for k in TEXT_FIELDS:
+        v = fields.get(k)
+        if v is not None and not isinstance(v, str):
+            out.append(f"{k} must be text, got {type(v).__name__}")
     jid = fields.get("id")
     if jid not in (None, "") and not ID_RE.match(str(jid)):
         out.append(f"id {jid!r} is not J-### form")
@@ -79,8 +87,8 @@ def validate(fields: dict) -> list[str]:
             out.append(f"{k} {v!r} is not YYYY-MM-DD")
     for k in LIST_FIELDS:
         v = fields.get(k)
-        if v not in (None, "") and not isinstance(v, list):
-            out.append(f"{k} must be a list")
+        if v not in (None, "") and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+            out.append(f"{k} must be a list of text")
     v = fields.get("comp_max_k")
     if v not in (None, "") and (isinstance(v, bool) or not isinstance(v, (int, float))):
         out.append(f"comp_max_k {v!r} is not a number")

@@ -146,6 +146,60 @@ class SurgeryTests(Base):
         self.assertEqual(schema.bump_reached(None, "hold"), None)
 
 
+class ReviewRegressionTests(Base):
+    def test_edit_during_fsync_is_not_lost(self):
+        p = self.write()
+        n = jobnote.read_note(p)
+        real = os.fsync
+
+        def sneaky(fd):
+            real(fd)
+            p.write_bytes(p.read_bytes() + b"concurrent\n")
+        with mock.patch("os.fsync", sneaky):
+            with self.assertRaises(ConflictError):
+                jobnote.update_note(p, {"status": "applied"}, expected_rev=n.rev)
+        self.assertIn("concurrent", p.read_text())
+        self.assertNotIn("status: applied", p.read_text())
+        self.assertEqual(list(self.jobs.glob("*.tmp-*")), [])
+
+    def test_block_list_with_blank_line_replaced_cleanly(self):
+        t = NOTE.replace("  - https://www.linkedin.com/jobs/view/4400000001\n",
+                         "  - one\n\n  - two\n")
+        out = jobnote.apply_updates(t, {"sightings": ["x"]})
+        f, _ = jobnote.parse_front_matter(out)
+        self.assertEqual(f["sightings"], ["x"])
+
+    def test_list_items_with_quotes_roundtrip(self):
+        for items in (["it's"], ['say "hi", please'], ['a\\"b, c'], ["x]", "[y"], ["", "null", "12"]):
+            line = jobnote._render_line("k", items)
+            f, _ = jobnote.parse_front_matter(f"---\n{line}\n---\n")
+            self.assertEqual(f["k"], items, line)
+        f, _ = jobnote.parse_front_matter('---\nnext: "say \\" # now"   # c\n---\n')
+        self.assertEqual(f["next"], 'say " # now')
+
+    def test_structural_yaml_rejected(self):
+        for v in ["- nested", "a:\tb", "? key"]:
+            with self.assertRaises(FrontMatterError, msg=v):
+                jobnote.parse_front_matter(f"---\nx: {v}\n---\n")
+
+    def test_schema_types(self):
+        bad = {"schema": True, "id": "J-001", "company": 123, "role": ["x"], "status": "matrix"}
+        self.assertTrue(schema.validate(bad))
+        p = self.write(text=NOTE.replace("company: Example Cloud Co", "company: 123"))
+        idx = jobnote.build_index(self.jobs)
+        self.assertTrue(idx.problems)
+        idx.notes[0].dedupe_key()  # must not raise
+
+    def test_create_fallback_never_overwrites(self):
+        f, _ = jobnote.parse_front_matter(NOTE)
+        p = self.jobs / "J-042 a.md"
+        with mock.patch("os.link", side_effect=OSError("no links")):
+            jobnote.create_note(p, f, "one\n")
+            with self.assertRaises(jobnote.JobNoteError):
+                jobnote.create_note(p, f, "two\n")
+        self.assertEqual(jobnote.read_note(p).body, "one\n")
+
+
 class WriteTests(Base):
     def test_update_roundtrip_on_disk(self):
         p = self.write()

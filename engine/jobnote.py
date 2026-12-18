@@ -69,17 +69,22 @@ def _split_block(text: str) -> tuple[list[str], int, int] | None:
 
 def _strip_comment(s: str) -> str:
     """Drop a trailing ' # comment' outside quotes."""
-    q = None
+    q, esc, prev = None, False, ""   # prev: last non-space char outside quotes
     for i, ch in enumerate(s):
         if q:
-            if ch == "\\" and q == '"':
-                continue
-            if ch == q:
-                q = None
-        elif ch in "\"'":
+            if esc:
+                esc = False
+            elif ch == "\\" and q == '"':
+                esc = True
+            elif ch == q:
+                q, prev = None, ch
+            continue
+        if ch in "\"'" and prev in ("", "[", ","):
             q = ch
         elif ch == "#" and (i == 0 or s[i - 1] in " \t"):
             return s[:i].rstrip()
+        elif ch not in " \t":
+            prev = ch
     return s.rstrip()
 
 
@@ -124,7 +129,9 @@ def _scalar(tok: str, path, ln: int):
         return float(tok)
     if tok[0] in "[{&*!|>%@`":
         raise FrontMatterError(path, ln, f"unsupported YAML construct {tok[:1]!r} (quote the value)")
-    if ": " in tok or tok.endswith(":"):
+    if tok == "-" or tok.startswith(("- ", "? ", "-\t")):
+        raise FrontMatterError(path, ln, "unsupported YAML construct (nested sequence/complex key); quote the value")
+    if ": " in tok or ":\t" in tok or tok.endswith(":"):
         raise FrontMatterError(path, ln, "unquoted ': ' in value (quote it)")
     return tok
 
@@ -132,13 +139,17 @@ def _scalar(tok: str, path, ln: int):
 def _flow_list(tok: str, path, ln: int) -> list:
     if not tok.endswith("]"):
         raise FrontMatterError(path, ln, "unterminated [list]")
-    inner, items, cur, q = tok[1:-1], [], [], None
+    inner, items, cur, q, esc = tok[1:-1], [], [], None, False
     for ch in inner:
         if q:
             cur.append(ch)
-            if ch == q:
+            if esc:
+                esc = False
+            elif ch == "\\" and q == '"':
+                esc = True
+            elif ch == q:
                 q = None
-        elif ch in "\"'":
+        elif ch in "\"'" and not "".join(cur).strip():
             q = ch
             cur.append(ch)
         elif ch == ",":
@@ -231,12 +242,16 @@ def format_value(v) -> str:
     raise JobNoteError(f"cannot serialize {type(v).__name__}")
 
 
+_SAFE_ITEM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9 ._/@+=%&?~-]*$")
+
+
 def _fmt_item(x) -> str:
-    s = format_value(x)
-    # inside [..] commas/brackets and empties need quotes
-    if isinstance(x, str) and (x == "" or re.search(r"[,\[\]]", x)) and not s.startswith('"'):
-        return _dq(x)
-    return s if s != "" else '""'
+    # inside [..] only conservative plain strings stay bare; everything else is quoted
+    if isinstance(x, str):
+        bare = (_SAFE_ITEM.match(x) and x == x.strip() and x not in ("null", "true", "false")
+                and not _INT_RE.match(x) and not _FLOAT_RE.match(x))
+        return x if bare else _dq(x)
+    return format_value(x) or "null"
 
 
 def _dq(s: str) -> str:
@@ -284,8 +299,17 @@ def apply_updates(text: str, updates: dict, path="<text>") -> str:
         m = _KEY_RE.match(lines[i].rstrip("\r\n"))
         if m:
             j = i + 1
-            while j < close and (lines[j][:1] in (" ", "\t")):
-                j += 1
+            while j < close:
+                if lines[j][:1] in (" ", "\t"):
+                    j += 1
+                    continue
+                k = j  # blank/comment lines belong to the value only if indented items follow
+                while k < close and (not lines[k].strip() or lines[k].lstrip().startswith("#")) and lines[k][:1] not in (" ", "\t"):
+                    k += 1
+                if k > j and k < close and lines[k][:1] in (" ", "\t"):
+                    j = k
+                    continue
+                break
             spans[m.group(1)] = (i, j)
             i = j
         else:
@@ -321,6 +345,10 @@ class Note:
     text: str
 
     @property
+    def raw(self) -> bytes:
+        return self.text.encode("utf-8")
+
+    @property
     def id(self) -> str:
         return str(self.fields.get("id") or "")
 
@@ -330,7 +358,8 @@ class Note:
         return "".join(lines[close + 1:])
 
     def dedupe_key(self) -> tuple[str, str, str]:
-        return dedupe_key(self.fields.get("company", ""), self.fields.get("role", ""), self.fields.get("url", ""))
+        g = lambda k: str(self.fields.get(k) or "")
+        return dedupe_key(g("company"), g("role"), g("url"))
 
 
 def read_note(path) -> Note:
@@ -346,8 +375,11 @@ def read_note(path) -> Note:
     return Note(p, fields, revision(data), text)
 
 
-def atomic_write(path, data: bytes) -> None:
-    """Write via temp file in the same folder + fsync + os.replace."""
+def atomic_write(path, data: bytes, expect: bytes | None = None) -> None:
+    """Write via temp file in the same folder + fsync + os.replace.
+
+    ``expect``: the bytes the target must still hold; checked after the temp
+    file is durable, right before the rename (ConflictError if it changed)."""
     p = Path(path)
     tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
@@ -355,6 +387,8 @@ def atomic_write(path, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        if expect is not None and p.read_bytes() != expect:
+            raise ConflictError(f"{p.name}: changed on disk while being written")
         os.replace(tmp, p)
     except BaseException:
         try:
@@ -394,9 +428,13 @@ def _update_locked(p: Path, updates, expected_rev) -> Note:
             raise ConflictError(f"{p.name}: changed on disk since it was read (revision mismatch)")
         ups = updates(note) if callable(updates) else updates
         new = apply_updates(note.text, ups, p).encode("utf-8")
-        if p.read_bytes() == note.text.encode("utf-8"):  # re-check just before replace
-            atomic_write(p, new)
-            return read_note(p)
+        try:
+            atomic_write(p, new, expect=note.raw)  # re-checked right before the rename
+        except ConflictError:
+            if expected_rev:
+                raise
+            continue
+        return read_note(p)
     raise ConflictError(f"{p.name}: kept changing while being written; refusing to overwrite")
 
 
@@ -414,10 +452,15 @@ def create_note(path, fields: dict, body: str = "") -> Note:
             os.link(tmp, p)
         except FileExistsError:
             raise JobNoteError(f"{p.name}: already exists") from None
-        except OSError:  # filesystem without hard links
-            if p.exists():
+        except OSError:  # filesystem without hard links: exclusive create, never overwrite
+            try:
+                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
                 raise JobNoteError(f"{p.name}: already exists") from None
-            os.replace(tmp, p)
+            with os.fdopen(fd, "wb") as f:  # a crash here leaves a short file that fails closed
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
     finally:
         try:
             tmp.unlink()
