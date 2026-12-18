@@ -200,6 +200,45 @@ class ReviewRegressionTests(Base):
         self.assertEqual(jobnote.read_note(p).body, "one\n")
 
 
+class ReviewRound2Tests(Base):
+    def test_comments_between_keys_survive(self):
+        t = "---\nstatus: tailored\n  # preserve me\nrole: Engineer\n---\nb\n"
+        out = jobnote.apply_updates(t, {"status": "applied"})
+        self.assertEqual(out, "---\nstatus: applied\n  # preserve me\nrole: Engineer\n---\nb\n")
+
+    def test_doubled_apostrophes(self):
+        f, _ = jobnote.parse_front_matter("---\nnext: 'it''s # fine'\naliases: ['it''s, fine', b]\n---\n")
+        self.assertEqual(f["next"], "it's # fine")
+        self.assertEqual(f["aliases"], ["it's, fine", "b"])
+
+    def test_unicode_line_separator_roundtrips(self):
+        p = self.write()
+        n = jobnote.update_note(p, {"next": "apply\u2028tomorrow\x85 ok"})
+        self.assertEqual(n.fields["next"], "apply\u2028tomorrow\x85 ok")
+        self.assertEqual(n.body, "## Notes\nfree prose, contacts, [[links]]\n")
+
+    def test_index_survives_unreadable_file(self):
+        self.write()
+        bad = self.write("J-050 gone.md")
+        orig = jobnote.read_note
+
+        def flaky(path):
+            if Path(path).name.startswith("J-050"):
+                raise PermissionError("denied")
+            return orig(path)
+        with mock.patch.object(jobnote, "read_note", flaky):
+            idx = jobnote.build_index(self.jobs)
+        self.assertEqual(len(idx.notes), 1)
+        self.assertIn("J-050", idx.errors[0])
+
+    def test_floats(self):
+        for v in (1e20, 1e-6, 2.5, -3.0):
+            f, _ = jobnote.parse_front_matter("---\n" + jobnote._render_line("k", v) + "\n---\n")
+            self.assertEqual(f["k"], v)
+        with self.assertRaises(jobnote.JobNoteError):
+            jobnote.format_value(float("nan"))
+
+
 class WriteTests(Base):
     def test_update_roundtrip_on_disk(self):
         p = self.write()

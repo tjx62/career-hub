@@ -50,15 +50,20 @@ class ConflictError(JobNoteError):
 
 _KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*)|[ \t]*)$")
 _INT_RE = re.compile(r"^-?\d+$")
-_FLOAT_RE = re.compile(r"^-?\d+\.\d+$")
+_FLOAT_RE = re.compile(r"^-?\d+(?:\.\d+)?[eE][+-]?\d+$|^-?\d+\.\d+$")
 _BARE_BAD = re.compile(r"""^[\[\]{}&*!|>%@`"'#,?-]|: |\s#|:$""")
+
+
+def _lines(text: str) -> list[str]:
+    """Split on \\n only (keeping ends); str.splitlines would also cut on U+2028 etc."""
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
 
 
 def _split_block(text: str) -> tuple[list[str], int, int] | None:
     """Return (all_lines_with_ends, 0, close_idx) or None if no leading fence.
 
     close_idx is -1 when the block is never closed."""
-    lines = text.splitlines(keepends=True)
+    lines = _lines(text)
     if not lines or lines[0].rstrip("\r\n") != FENCE:
         return None
     for i in range(1, len(lines)):
@@ -69,15 +74,21 @@ def _split_block(text: str) -> tuple[list[str], int, int] | None:
 
 def _strip_comment(s: str) -> str:
     """Drop a trailing ' # comment' outside quotes."""
-    q, esc, prev = None, False, ""   # prev: last non-space char outside quotes
+    q, esc, prev, skip = None, False, "", False   # prev: last non-space char outside quotes
     for i, ch in enumerate(s):
+        if skip:
+            skip = False
+            continue
         if q:
             if esc:
                 esc = False
             elif ch == "\\" and q == '"':
                 esc = True
             elif ch == q:
-                q, prev = None, ch
+                if q == "'" and s[i + 1:i + 2] == "'":
+                    skip = True   # doubled apostrophe stays inside the string
+                else:
+                    q, prev = None, ch
             continue
         if ch in "\"'" and prev in ("", "[", ","):
             q = ch
@@ -139,8 +150,12 @@ def _scalar(tok: str, path, ln: int):
 def _flow_list(tok: str, path, ln: int) -> list:
     if not tok.endswith("]"):
         raise FrontMatterError(path, ln, "unterminated [list]")
-    inner, items, cur, q, esc = tok[1:-1], [], [], None, False
-    for ch in inner:
+    inner, items, cur, q, esc, skip = tok[1:-1], [], [], None, False, False
+    for i, ch in enumerate(inner):
+        if skip:
+            skip = False
+            cur.append(ch)
+            continue
         if q:
             cur.append(ch)
             if esc:
@@ -148,7 +163,10 @@ def _flow_list(tok: str, path, ln: int) -> list:
             elif ch == "\\" and q == '"':
                 esc = True
             elif ch == q:
-                q = None
+                if q == "'" and inner[i + 1:i + 2] == "'":
+                    skip = True
+                else:
+                    q = None
         elif ch in "\"'" and not "".join(cur).strip():
             q = ch
             cur.append(ch)
@@ -233,6 +251,8 @@ def format_value(v) -> str:
         return ""
     if isinstance(v, bool):
         return "true" if v else "false"
+    if isinstance(v, float) and v != v or v in (float("inf"), float("-inf")):
+        raise JobNoteError("cannot serialize non-finite number")
     if isinstance(v, (int, float)):
         return repr(v)
     if isinstance(v, list):
@@ -299,17 +319,18 @@ def apply_updates(text: str, updates: dict, path="<text>") -> str:
         m = _KEY_RE.match(lines[i].rstrip("\r\n"))
         if m:
             j = i + 1
-            while j < close:
-                if lines[j][:1] in (" ", "\t"):
-                    j += 1
-                    continue
-                k = j  # blank/comment lines belong to the value only if indented items follow
-                while k < close and (not lines[k].strip() or lines[k].lstrip().startswith("#")) and lines[k][:1] not in (" ", "\t"):
-                    k += 1
-                if k > j and k < close and lines[k][:1] in (" ", "\t"):
-                    j = k
-                    continue
-                break
+            if _strip_comment(m.group(2) or "") == "":   # bare `key:` may own a block list
+                while j < close:
+                    if re.match(r"^[ \t]+-([ \t]|\r?\n|$)", lines[j]):
+                        j += 1
+                        continue
+                    k = j  # blank/comment lines count only when another list item follows
+                    while k < close and (not lines[k].strip() or lines[k].lstrip().startswith("#")) and lines[k][:1] not in (" ", "\t"):
+                        k += 1
+                    if k > j and k < close and re.match(r"^[ \t]+-([ \t]|\r?\n|$)", lines[k]):
+                        j = k
+                        continue
+                    break
             spans[m.group(1)] = (i, j)
             i = j
         else:
@@ -427,7 +448,9 @@ def _update_locked(p: Path, updates, expected_rev) -> Note:
         if expected_rev and note.rev != expected_rev:
             raise ConflictError(f"{p.name}: changed on disk since it was read (revision mismatch)")
         ups = updates(note) if callable(updates) else updates
-        new = apply_updates(note.text, ups, p).encode("utf-8")
+        new_text = apply_updates(note.text, ups, p)
+        parse_front_matter(new_text, p)  # never commit a note we could not read back
+        new = new_text.encode("utf-8")
         try:
             atomic_write(p, new, expect=note.raw)  # re-checked right before the rename
         except ConflictError:
@@ -527,10 +550,10 @@ def build_index(jobs_dir, strict: bool = False) -> Index:
     for p in sorted(d.glob("J-*.md")):
         try:
             n = read_note(p)
-        except FrontMatterError as e:
+        except (FrontMatterError, OSError) as e:
             if strict:
                 raise
-            idx.errors.append(str(e))
+            idx.errors.append(str(e) if isinstance(e, FrontMatterError) else f"{p}: {e.__class__.__name__}: {e}")
             continue
         idx.notes.append(n)
         for pr in schema.validate(n.fields):
