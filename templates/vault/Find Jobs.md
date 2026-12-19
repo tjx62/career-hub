@@ -49,4 +49,4 @@ while listings still look live.
 ## Cadence
 
 Postings refresh weekly; market reference data quarterly. Status legend lives in the
-tracker: `matrix → tailored → applied → screen → interview → offer | closed | excluded | hold`.
+`status` property of each job note: `matrix → tailored → applied → screen → interview → offer | closed | excluded | hold`.

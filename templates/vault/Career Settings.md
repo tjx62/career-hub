@@ -5,11 +5,11 @@ last-edited: <date>
 
 This file is **authoritative** over every automated step (job-alert ingest, dashboards,
 tailoring order). Edit the YAML block below in Obsidian — your assistant reads it each run;
-no tool ever writes it. Keep entries plain (company display names as used in the tracker).
+no tool ever writes it. Keep entries plain (company display names as used in the job notes).
 
 > How it takes effect:
-> - `dream_companies` — priority boost: postings sort to the top of the Dashboard/Pipeline ordering.
-> - `never_work_for` — hard exclude: postings never appear in digests; existing rows move to
+> - `dream_companies` — priority boost: postings sort to the top of the Dashboard queue.
+> - `never_work_for` — hard exclude: postings never appear in digests; existing job notes move to
 >   excluded with reason `user-setting`. (Source feeds can't be filtered at the source, so
 >   exclusion happens at ingest.)
 > - `tier_overrides` — per-company fine-tuning: `dream`, `boost`, `normal`, `hold`, `avoid`.
