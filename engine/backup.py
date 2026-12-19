@@ -105,14 +105,25 @@ def _refuse_workspace(vault: Path) -> None:
 def check_identity(vault: Path) -> str | None:
     """None when git can author a commit here (name + email from any config or env), else
     a one-line fix. Asked of git itself, so it matches what `git commit` will do."""
-    for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
-        if _git(vault, "var", who, check=False).returncode != 0:
-            repo = f'git -C "{vault}" '
-            init = "" if is_repo_root(vault) else f'git -C "{vault}" init -q && '
-            return ("git has no author identity, so no backup commit can be made; fix: "
-                    f'{init}{repo}config user.name "Your Name" && {repo}config user.email "you@example.com" '
-                    "(repo-local; then re-run the same command)")
-    return None
+    # before the repo exists, ask from a neutral folder: a parent repo's local config would answer
+    # for the vault now, and stop applying once the vault has its own .git
+    probe = vault
+    if not is_repo_root(vault):
+        import tempfile
+        probe = Path(tempfile.mkdtemp(prefix="career-ident-"))
+    try:
+        missing = any(_git(probe, "var", who, check=False).returncode != 0
+                      for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"))
+    finally:
+        if probe != vault:
+            shutil.rmtree(probe, ignore_errors=True)
+    if not missing:
+        return None
+    repo = f'git -C "{vault}" '
+    init = "" if is_repo_root(vault) else f'git -C "{vault}" init -q && '
+    return ("git has no author identity, so no backup commit can be made; fix: "
+            f'{init}{repo}config user.name "Your Name" && {repo}config user.email "you@example.com"'
+            "   # repo-local; then re-run the same command")
 
 
 def init_repo(vault: Path, write: bool = True) -> list[str]:

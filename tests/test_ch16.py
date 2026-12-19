@@ -140,6 +140,52 @@ class P2FullUndo(MigrateCase):
         self.assertEqual(snap(self.vault), self.before)
 
 
+class UndoGuards(P2FullUndo):
+    def test_sync_that_predates_the_migration_is_not_reversed(self):
+        self.sync()                                   # synced BEFORE the second migration run
+        dash = (self.vault / "Career Dashboard.md").read_bytes()
+        comp = (self.vault / "Companies" / "Example Cloud Co.md").read_bytes()
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        rc, _, _ = run(*self.args, "--write")
+        self.assertEqual(rc, 0)
+        stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
+        self.assertNotEqual(stamp2, self.stamp)
+        _, out, _ = run("--to", str(self.vault), "--undo", stamp2)
+        self.assertIn("left (synced before the migration): vault:Career Dashboard.md", out)
+        self.assertFalse((self.vault / "Resume" / "extra.md").exists())
+        self.assertEqual((self.vault / "Career Dashboard.md").read_bytes(), dash)
+        self.assertEqual((self.vault / "Companies" / "Example Cloud Co.md").read_bytes(), comp)
+        self.assertTrue((self.state / ".vault-sync.json").exists())
+
+    def test_baseline_is_recorded_from_an_existing_ledger(self):
+        import json
+        m = json.loads((self.vault / ".career" / "migration" / self.stamp / "manifest.json").read_text())
+        self.assertIn("sync_baseline", m)
+        self.assertEqual(m["sync_baseline"], {})            # no ledger existed before this migration
+
+    def test_old_manifest_without_baseline_leaves_sync_output_alone(self):
+        import json
+        self.sync()
+        man = self.vault / ".career" / "migration" / self.stamp / "manifest.json"
+        m = json.loads(man.read_text())
+        del m["sync_baseline"]
+        man.write_text(json.dumps(m))
+        _, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertIn("does not record the sync state", out)
+        self.assertTrue((self.vault / "Career Dashboard.md").exists())
+
+    def test_retry_after_partial_undo_does_not_flag_restored_files(self):
+        note = next((self.vault / "Jobs").glob("J-001*"))
+        note.write_text(note.read_text() + "\nmine\n")
+        _, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertIn("restored: vault:.career/schema.json", out)
+        note.unlink()
+        _, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertNotIn("KEPT", out)
+        self.assertIn("complete", out)
+        self.assertEqual(snap(self.vault), self.before)
+
+
 class P4BackupInit(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
@@ -177,6 +223,27 @@ class P4BackupInit(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("already a git repo", out)
             self.assertIn("nothing to commit", out)
+
+    def test_fix_line_is_valid_shell(self):
+        import subprocess
+        with mock.patch.dict(os.environ, self.noid):
+            msg = backup.check_identity(self.vault)
+        cmd = msg.split("fix: ", 1)[1]
+        self.assertEqual(subprocess.run(["bash", "-n", "-c", cmd]).returncode, 0)
+
+    def test_identity_only_in_a_parent_repo_does_not_count(self):
+        parent = self.vault.parent / "parent"
+        parent.mkdir()
+        backup._git(parent, "init", "-q")
+        backup._git(parent, "config", "user.name", "P")
+        backup._git(parent, "config", "user.email", "p@example.com")
+        inner = parent / "Career"
+        shutil.move(str(self.vault), inner)
+        with mock.patch.dict(os.environ, self.noid):
+            for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+                os.environ.pop(k)
+            self.assertIsNotNone(backup.check_identity(inner))
+            self.assertFalse((inner / ".git").exists())
 
     def test_plain_backup_checks_identity_before_staging(self):
         with mock.patch.dict(os.environ, self.noid):

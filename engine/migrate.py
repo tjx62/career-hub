@@ -840,7 +840,8 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
     mdir = base / stamp
     created, dirs = [], list(pre_dirs)
     man = {"schema": 2, "created": stamp, "workspace": str(plan.workspace),
-           "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
+           "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs,
+           "sync_baseline": _sync_baseline(plan.state_dir, plan.vault)}
 
     def flush():
         _atomic_json(mdir / "manifest.json", man)
@@ -873,6 +874,19 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
         flush()    # leave a manifest of what did get created, so --undo still works
         raise
     return stamp
+
+
+def _sync_baseline(sd: Path, vt: Path) -> dict:
+    """What the sync ledger already said about this vault BEFORE the migration: `--undo` must
+    never reverse a sync that predates it. {} = no ledger; {"unreadable": true} = cannot tell."""
+    lp = sd / ".vault-sync.json"
+    if not lp.is_file():
+        return {}
+    try:
+        sec = vault_sync.Ledger(lp, vt).section
+        return json.loads(json.dumps({k: sec.get(k, {}) for k in ("files", "created", "companies")}))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {"unreadable": True}
 
 
 def _atomic_json(path: Path, obj) -> None:
@@ -912,7 +926,9 @@ def undo(vault, stamp: str) -> list[str]:
     for f in reversed(man["files"]):
         base = vt if f["root"] == "vault" else sd
         p = base / f["rel"]
-        if f.get("installed") is False or (man.get("schema", 1) >= 2 and not f.get("installed")):
+        if f.get("undone"):
+            log.append(f"already undone: {f['root']}:{f['rel']}")
+        elif f.get("installed") is False or (man.get("schema", 1) >= 2 and not f.get("installed")):
             log.append(f"never installed (interrupted run), left alone: {f['root']}:{f['rel']}")
         elif not p.exists():
             log.append(f"already gone: {f['root']}:{f['rel']}")
@@ -926,11 +942,13 @@ def undo(vault, stamp: str) -> list[str]:
                     kept += 1
                 elif f.get("prev_b64") is not None:      # a file we replaced: put back what was there
                     jobnote.atomic_write(p, base64.b64decode(f["prev_b64"]), expect=data)
+                    f["undone"] = True       # journalled below if anything is kept, so a retry skips it
                     log.append(f"restored: {f['root']}:{f['rel']}")
                 else:
                     p.unlink()
+                    f["undone"] = True
                     log.append(f"removed: {f['root']}:{f['rel']}")
-    kept += _undo_sync(vt, sd, log)
+    kept += _undo_sync(vt, sd, log, man.get("sync_baseline"))
     # the manifest has done its job: remove it (and its timestamp folder) unless something was
     # kept, in which case it stays so `--undo` can be run again once you have dealt with that file
     if kept == 0:
@@ -972,7 +990,7 @@ def _rmdirs_up(start: Path, stop: Path) -> None:
         p = p.parent
 
 
-def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
+def _undo_sync(vt: Path, sd: Path, log: list[str], baseline: dict | None) -> int:
     """Reverse what a later ``sync-vault --write`` did, using ONLY the sync ledger as proof:
 
     * generated files (dashboard, Jobs.base, Ingest Log mirror, Reports/*.svg): removed when the
@@ -980,13 +998,20 @@ def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
       one that existed before sync (e.g. the vault skeleton's Jobs.base) is left alone;
     * Companies notes' managed blocks: the note as it was before sync is restored, when the note
       still hashes to what sync wrote (else KEPT);
-    * the ledger itself (state dir ``.vault-sync.json``): this vault's section is dropped, and the
-      file deleted when no other vault is in it.
+    * the ledger itself (state dir ``.vault-sync.json``): the entries undone are dropped; the
+      vault's section, and the file, go only when nothing else is left in them.
+    Only syncs AFTER the migration are reversed: the manifest records what the ledger held
+    before it (``sync_baseline``); an entry already there (or a manifest from before this was
+    recorded) is left alone and reported.
     A ledger entry never proves a file we cannot hash-match, so nothing else is touched.
     Left behind on purpose: git history of the vault (backup commits), and the removed
     ``Job Pipeline.md`` (retired by sync; it is in git history)."""
     lp = sd / ".vault-sync.json"
     if not lp.is_file():
+        return 0
+    if baseline is None or baseline.get("unreadable"):
+        log.append("left alone: state:.vault-sync.json and generated files (this manifest does not record the "
+                   "sync state before the migration, so a sync that predates it cannot be told apart)")
         return 0
     try:
         led = vault_sync.Ledger(lp, vt)
@@ -1002,6 +1027,9 @@ def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
     for rel in sorted(sec.get("files", {})):
         digest, p = sec["files"][rel], vt / rel
         if not safe(rel):
+            continue
+        if rel in baseline.get("files", {}):
+            log.append(f"left (synced before the migration): vault:{rel}")
             continue
         if not p.is_file():
             led.forget(rel)
@@ -1027,6 +1055,9 @@ def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
     comps = sec.get("companies", {})
     for rel in sorted(comps):
         e, p = comps[rel], vt / rel
+        if rel in baseline.get("companies", {}):
+            log.append(f"left (synced before the migration): vault:{rel}")
+            continue
         if not safe(rel) or not p.is_file():
             comps.pop(rel)
             continue
@@ -1041,6 +1072,8 @@ def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
                 log.append(f"restored (managed block as before sync-vault): vault:{rel}")
     if not sec.get("files") and not comps:
         led.data["vaults"].pop(led.vault_key, None)
+    elif sec.get("files") or comps:
+        led.section["created"] = {k: v for k, v in sec.get("created", {}).items() if k in sec.get("files", {})}
     if not led.data["vaults"]:
         try:
             lp.unlink()
