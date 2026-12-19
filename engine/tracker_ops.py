@@ -82,14 +82,39 @@ def has_counter(vault: Path) -> bool:
 
 
 def counter_floor(vault: Path) -> int:
-    """The id counter `career migrate` left in .career/schema.json (next_id - 1): ids below it
-    were used by the legacy tracker and must never be reissued, even if their notes are gone."""
-    try:
-        data = json.loads((Path(vault) / ".career" / "schema.json").read_text(encoding="utf-8"))
-        n = data.get("next_id")
-        return max(0, int(n) - 1) if isinstance(n, int) and not isinstance(n, bool) else 0
-    except (OSError, ValueError, AttributeError):
+    """The id counter in .career/schema.json (next_id - 1), left by `career migrate` and raised by
+    every `add`: ids below it were used once and must never be reissued, even if their notes are
+    gone or the vault moved to another machine. A counter file that cannot be read is an error."""
+    f = Path(vault) / ".career" / "schema.json"
+    if not f.exists():
         return 0
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise OpsError(f"{f} is not readable JSON; fix or restore it (it holds the id counter)") from None
+    if not isinstance(data, dict):
+        raise OpsError(f"{f} is not a JSON object; fix or restore it (it holds the id counter)")
+    if data.get("schema") not in (None, schema.SCHEMA_VERSION):
+        raise OpsError(f"{f}: unsupported schema {data.get('schema')!r}")
+    n = data.get("next_id")
+    return max(0, n - 1) if isinstance(n, int) and not isinstance(n, bool) else 0
+
+
+def _bump_counter(vault: Path, number: int) -> None:
+    """Record that `number` was issued: next_id only ever goes up (travels with the vault)."""
+    f = Path(vault) / ".career" / "schema.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        if not isinstance(data, dict):
+            return
+        cur = data.get("next_id")
+        if isinstance(cur, int) and not isinstance(cur, bool) and cur > number:
+            return
+        data = {"schema": schema.SCHEMA_VERSION, **data, "next_id": number + 1}
+        f.parent.mkdir(parents=True, exist_ok=True)
+        jobnote.atomic_write(f, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+    except (OSError, ValueError):
+        pass     # the lock files and the notes still protect the id; never fail the add for this
 
 
 def next_id(vault: Path, locks_dir: Path) -> str:
@@ -163,12 +188,16 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
         jobnote.create_note(path, fields, body)
     except jobnote.JobNoteError as e:
         raise OpsError(str(e)) from None
+    _bump_counter(vault, schema.id_number(new_id) or 0)
     return new_id, warnings
 
 
 def _update(vault: Path, jid: str, build) -> tuple[jobnote.Note, jobnote.Note]:
     idx = _index(vault)
     before = _find(idx, jid)
+    if not (before.path.name.startswith(f"{jid} ") or before.path.name == f"{jid}.md"):
+        raise OpsError(f"{before.path.name}: file name does not start with its id {jid}; "
+                       "rename the file or fix `id` first")
     bad = [pr for pr in schema.validate(before.fields)]
     if bad:
         raise OpsError(f"{before.path.name} fails the schema; fix it first: " + "; ".join(bad))

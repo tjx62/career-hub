@@ -270,8 +270,8 @@ _SAFE_ITEM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9 ._/@+=%&?~-]*$")
 def _fmt_item(x) -> str:
     # inside [..] only conservative plain strings stay bare; everything else is quoted
     if isinstance(x, str):
-        bare = (_SAFE_ITEM.match(x) and x == x.strip() and x not in ("null", "true", "false")
-                and not _INT_RE.match(x) and not _FLOAT_RE.match(x))
+        bare = (_SAFE_ITEM.match(x) and x == x.strip() and x.casefold() not in _YAML_WORDS
+                and not _INT_RE.match(x) and not _FLOAT_RE.match(x) and not _YAML_NUM.match(x))
         return x if bare else _dq(x)
     return format_value(x) or "null"
 
@@ -286,10 +286,16 @@ def _fmt_str(s: str) -> str:
         s == s.strip()
         and not _BARE_BAD.search(s)
         and "\n" not in s and "\t" not in s and "\r" not in s
-        and s not in ("~", "null", "true", "false")
-        and not _INT_RE.match(s) and not _FLOAT_RE.match(s)
+        and s.casefold() not in _YAML_WORDS
+        and not _INT_RE.match(s) and not _FLOAT_RE.match(s) and not _YAML_NUM.match(s)
+        and not re.search("[\u0085\u2028\u2029]", s)
     )
     return s if plain_ok else _dq(s)
+
+
+# words/numbers other YAML readers (Obsidian) would turn into null/bool/number
+_YAML_WORDS = {"~", "null", "true", "false", "yes", "no", "on", "off", "y", "n", ".nan", ".inf", "-.inf", "+.inf"}
+_YAML_NUM = re.compile(r"^[-+]?(?:0[xX][0-9a-fA-F_]+|0[oO]?[0-7_]+|[\d_]+(?:\.\d*)?(?:[eE][-+]?\d+)?|\.\d+)$")
 
 
 def _render_line(key: str, v) -> str:
@@ -406,14 +412,21 @@ def atomic_write(path, data: bytes, expect: bytes | None = None) -> None:
     p = Path(path)
     tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
-        with open(tmp, "wb") as f:
+        # private from the first byte (a 0600 note must not sit in a 0644 temp file)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
         if expect is not None and p.read_bytes() != expect:
             raise ConflictError(f"{p.name}: changed on disk while being written")
-        try:   # a private note stays private: replacing must not widen its permissions
-            os.chmod(tmp, os.stat(p).st_mode & 0o777)
+        try:   # an existing note keeps its permissions; a new file gets the usual 0666 & ~umask
+            mode = os.stat(p).st_mode & 0o777
+        except OSError:
+            um = os.umask(0)
+            os.umask(um)
+            mode = 0o666 & ~um
+        try:
+            os.chmod(tmp, mode)
         except OSError:
             pass
         os.replace(tmp, p)
@@ -457,8 +470,10 @@ def _process_lock(p: Path):
                 if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
                     lock.unlink()
                     continue
+            except FileNotFoundError:
+                continue       # released between our attempt and the stat: try again
             except OSError:
-                continue
+                pass           # cannot inspect or remove it: fall through to the deadline
             if time.monotonic() > deadline:
                 raise ConflictError(f"{p.name}: another process is writing it (lock {lock.name}); try again")
             time.sleep(0.02)
@@ -507,8 +522,14 @@ def _update_locked(p: Path, updates, expected_rev) -> Note:
 
 def create_note(path, fields: dict, body: str = "") -> Note:
     """Create a new note; refuse if the file exists. Atomic (link, not overwrite)."""
+    create_note_bytes(path, render_new(fields, body).encode("utf-8"))
+    return read_note(path)
+
+
+def create_note_bytes(path, data: bytes) -> None:
+    """Create a file with exactly these bytes; JobNoteError if it already exists. A failed
+    fallback write never leaves a truncated file behind."""
     p = Path(path)
-    data = render_new(fields, body).encode("utf-8")
     tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
         with open(tmp, "wb") as f:
@@ -524,16 +545,22 @@ def create_note(path, fields: dict, body: str = "") -> Note:
                 fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 raise JobNoteError(f"{p.name}: already exists") from None
-            with os.fdopen(fd, "wb") as f:  # a crash here leaves a short file that fails closed
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+            except BaseException:
+                try:
+                    p.unlink()      # we created it a moment ago: never leave a truncated file
+                except OSError:
+                    pass
+                raise
     finally:
         try:
             tmp.unlink()
         except OSError:
             pass
-    return read_note(p)
 
 
 # ---------------------------------------------------------------- dedupe + names

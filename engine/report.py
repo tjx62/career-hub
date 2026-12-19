@@ -56,7 +56,8 @@ EXITS = {
 def effective_reached(row) -> int:
     """Furthest stage rank: `reached`, raised to `status` (or to applied when an applied date is recorded)."""
     return max(RANK.get(row.reached, -1), RANK.get(row.status, -1),
-               R_APPLIED if (row.applied or "").strip() else -1, 0)
+               R_APPLIED if (row.applied or "").strip() else -1,
+               R_OFFER if row.outcome in ("accepted", "declined") else -1, 0)
 
 
 def exit_kind(row) -> str:

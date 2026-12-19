@@ -72,7 +72,7 @@ class Home:
             return self._state_dir if self._state_dir is not None else self.root / "jobs"
         sd = self._state_dir if self._state_dir is not None else default_state_dir()
         # floor, offers, evidence and agent state must never land in the vault (its git history)
-        rs, rv = Path(os.path.abspath(sd)), Path(os.path.abspath(self.root))
+        rs, rv = Path(os.path.realpath(sd)), Path(os.path.realpath(self.root))   # through links too
         if rs == rv or rv in rs.parents:
             raise SystemExit(f"the state dir {sd} is inside the vault {self.root}; set "
                              "CAREER_STATE_DIR to a folder outside the vault (private data stays local)")
@@ -140,7 +140,11 @@ def _warn(msg: str) -> None:
 def find_home(arg: str | None = None, home_arg: str | None = None) -> Home:
     """Resolve the home. `arg` is the deprecated --workspace; `home_arg` is --home."""
     if home_arg:
-        return as_home(home_arg)
+        h = as_home(home_arg)
+        if not h.is_vault and not ((h.root / "career.toml").exists() or (h.root / "jobs").is_dir()):
+            raise SystemExit(f"{h.root} is neither a vault (no .career/ folder) nor an old-style "
+                             "workspace (no career.toml or jobs/); pass the vault root as --home")
+        return h
     if arg:
         _warn("--workspace is deprecated; use --home (the vault root)")
         return as_home(arg)

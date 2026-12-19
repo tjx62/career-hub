@@ -44,7 +44,8 @@ REVIEW_NAME = "Review - Backfill.md"
 SKIP_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".py", ".pyc"}      # legacy scripts: reported, not copied
 STATE_JSON_GLOB = "*.json"
-_SENSITIVE = re.compile(r"negotiat|offer|private|evidence|salary|compensation|\bcomp\b", re.I)
+_SENSITIVE = re.compile(r"negotiat|offer|private|evidence|salary|compensation|floor|ingest|[-_.]state\b"
+                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$", re.I)
 SHARED_CONFIG_KEYS = {"engine": ("max_pages",), "jobs": ("save_jd",)}     # the only keys the vault may hold
 STATE_TREES = ("jd-evidence", "evidence")
 MONTHS = {m: i for i, m in enumerate(
@@ -124,9 +125,13 @@ def _check_state_shape(plan: "Plan", p: Path) -> None:
         return
     need = {"ingest-state.json": ("processed_thread_ids", "last_run"),
             "ats-board-state.json": ("boards", "loaded_boards", "last_run")}.get(p.name)
-    if need and (not isinstance(data, dict) or any(k not in data for k in need)):
+    typed_ok = True
+    if p.name == "ingest-state.json" and isinstance(data, dict):
+        ids = data.get("processed_thread_ids")
+        typed_ok = isinstance(ids, dict) and all(isinstance(v, str) for v in ids.values())
+    if need and (not isinstance(data, dict) or any(k not in data for k in need) or not typed_ok):
         plan.unrecognised.append(f"jobs/{p.name} (missing {', '.join(need)}: copied as is, "
-                                 "the agent that owns it must accept this shape)")
+                                 "or has the wrong types: copied as is, the agent that owns it must accept it)")
 
 
 # ---------------------------------------------------------------- date helpers
@@ -159,12 +164,15 @@ def _first_seen_by_row(ws: Path) -> dict[str, date]:
     return out
 
 
-_FOUND_LABEL = re.compile(r"\b(?:found|posted|seen|discovered|added|first\s+seen|sourced)\b[^|;\n]{0,25}", re.I)
+_FOUND_LABEL = re.compile(
+    r"\b(?:found|posted|seen|discovered|added|first\s+seen|sourced)\b(?:\s+(?:on|date))?\s*[:=\-–]?\s*"
+    r"((?:\d{4}-\d{2}-\d{2})|(?:[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?))", re.I)
 
 
 def _found_text(text: str) -> str:
-    """The parts of text that follow a 'found/posted/seen...' label (empty when none)."""
-    return " ".join(m.group(0) for m in _FOUND_LABEL.finditer(text or ""))
+    """Only a date written DIRECTLY after a 'found/posted/seen...' label (empty when none):
+    'not posted, due 2027-01-01' and 'apply by 2027-01-01' are deadlines, not discovery dates."""
+    return " ".join(m.group(1) for m in _FOUND_LABEL.finditer(text or ""))
 
 
 def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
@@ -200,7 +208,7 @@ def _row_hash(row: Row) -> str:
 
 def _blank(s: str) -> str:
     s = (s or "").strip()
-    return "" if s in ("", "—", "-", "–") else s
+    return "" if s in ("", "—", "-", "–") or s.casefold() in ("n/a", "na", "none", "tbd", "no", "not applied") else s
 
 
 def _backfill(row: Row, applied: str) -> tuple[str, str]:
@@ -247,6 +255,8 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     # only a LABELLED date counts as the discovery date; "apply by 2027-01-01" in Next action is
     # a deadline, not when the posting was found
     found, explicit = _parse_date(_found_text(row.cells[6] + " | " + notes_cell), refd)
+    if found is not None and found > date.fromisoformat(today):
+        found, explicit = None, False        # a "found" date in the future is not a discovery date
     estimated = not explicit
     weak = False
     if found is None:
@@ -255,7 +265,10 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     applied_raw = _blank(row.cells[7])
     applied_d, _ = _parse_date(applied_raw, refd)
     applied = applied_d.isoformat() if applied_d else ""
-    applied_unparsed = bool(applied_raw) and not applied
+    leftover = _MD.sub(" ", _ISO.sub(" ", applied_raw), count=1) if applied_raw else ""
+    # no date at all, or text/digits beyond the one date we took (two dates, "Nov 7, 25"): keep the
+    # original words and ask for review rather than trusting a partial read
+    applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)))
     if applied_d and found > applied_d:
         found, estimated = applied_d, True
     reached, why = _backfill(row, applied)
@@ -263,7 +276,7 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         # never lose a recorded date: it stays in the note body and the review list says so
         if schema.stage_rank(reached) < schema.stage_rank("applied") and row.status not in ("matrix", "excluded", "hold"):
             reached = "applied"
-        extra = f"applied date {applied_raw!r} not understood: set `applied` (kept in the note body)"
+        extra = f"applied date {vault_sync.redact(applied_raw)!r} not fully understood: check `applied` (original kept in the note body)"
         why = f"{why}; {extra}" if why else extra
     if weak and applied_d is None:
         extra = "found date unknown (guessed from the tracker file date): set it"
@@ -281,9 +294,9 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         if mx is not None:
             fields["comp_max_k"] = int(mx) if float(mx).is_integer() else mx
     if primary:
-        fields["url"] = primary
+        fields["url"] = vault_sync.redact(primary)
     if sightings:
-        fields["sightings"] = sightings
+        fields["sightings"] = [vault_sync.redact(u) for u in sightings]
     fields["status"] = row.status
     fields["reached"] = reached
     fields["found"] = found.isoformat()
@@ -365,26 +378,33 @@ def _classify(a: Action) -> None:
     a.sha = sha(a.payload())
 
 
+def _toml_key(k) -> str:
+    k = str(k)
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k, ensure_ascii=False)
+
+
 def _toml_val(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return repr(v)
-    if isinstance(v, list):
+    if isinstance(v, (list, tuple)):
         return "[" + ", ".join(_toml_val(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{_toml_key(k)} = {_toml_val(x)}" for k, x in v.items()) + "}"
     return json.dumps(str(v), ensure_ascii=False)
 
 
 def _toml_dump(tables: dict, top: dict | None = None) -> str:
     out = []
     for k, v in (top or {}).items():
-        out.append(f"{k} = {_toml_val(v)}")
+        out.append(f"{_toml_key(k)} = {_toml_val(v)}")
     for name, tbl in tables.items():
         if out:
             out.append("")
-        out.append(f"[{name}]")
+        out.append(f"[{_toml_key(name)}]")
         for k, v in tbl.items():
-            out.append(f"{k} = {_toml_val(v)}")
+            out.append(f"{_toml_key(k)} = {_toml_val(v)}")
     return "\n".join(out) + "\n"
 
 
@@ -399,6 +419,10 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         raise MigrateError("the vault and the workspace must be separate folders (the workspace is never written)")
     if nested(ws, sd):
         raise MigrateError("the state dir and the workspace must be separate folders")
+    repo = Path(__file__).resolve().parent.parent
+    if nested(repo, sd) or nested(repo, vt):
+        raise MigrateError("the vault and the state dir must be outside this engine checkout "
+                           "(its public git repo must never hold your data)")
     if nested(sd, vt):
         raise MigrateError("the state dir must be outside the vault (floor, offers and agent state never go in the vault)")
     today = today or datetime.now(timezone.utc).date().isoformat()
@@ -417,7 +441,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     if jobs.is_dir():
         didx = jobnote.build_index(jobs)
         # a destination we cannot read could hold one of these ids: never guess around it
-        plan.dest_errors = didx.errors + [
+        plan.dest_errors = didx.errors + didx.problems + [
             f"duplicate id {k}: {', '.join(p.name for p in v)}" for k, v in didx.duplicate_ids.items()]
         for n in didx.notes:
             existing.setdefault(n.id, n)
@@ -533,13 +557,14 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
         # the vault is committed: only these named, harmless keys may go there; every other key
         # (an email, a floor, anything unknown) stays in the local config
-        shared = {t: {k: v for k, v in cfg[t].items() if k in keys}
+        scalar = lambda v: isinstance(v, (bool, int, float, str))     # a nested table never rides along
+        shared = {t: {k: v for k, v in cfg[t].items() if k in keys and scalar(v)}
                   for t, keys in SHARED_CONFIG_KEYS.items() if isinstance(cfg.get(t), dict)}
         shared = {t: v for t, v in shared.items() if v}
         local = {k: v for k, v in cfg.items() if isinstance(v, dict) and k not in SHARED_CONFIG_KEYS}
         for t, keys in SHARED_CONFIG_KEYS.items():
             if isinstance(cfg.get(t), dict):
-                rest = {k: v for k, v in cfg[t].items() if k not in keys}
+                rest = {k: v for k, v in cfg[t].items() if k not in keys or not scalar(v)}
                 if rest:
                     local[t] = rest
         for k, v in cfg.items():
@@ -581,6 +606,11 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         if not isinstance(cur, dict):
             a.state = "differs"
             plan.note_conflicts.append(".career/schema.json is not a JSON object; kept (fix it by hand)")
+        elif cur.get("schema") not in (None, schema.SCHEMA_VERSION):
+            a.state = "differs"
+            plan.note_conflicts.append(".career/schema.json has an unsupported schema version; kept (the id "
+                                       "counter was NOT written: resolve it before adding jobs)")
+            plan.skipped.append(".career/schema.json: unsupported schema version (the id counter cannot be written)")
         elif isinstance(cur.get("next_id"), int) and not isinstance(cur["next_id"], bool) \
                 and cur["next_id"] >= want["next_id"]:
             a.state = "same"       # an equal or higher counter already protects every migrated id
@@ -656,15 +686,30 @@ def format_plan(plan: Plan, write: bool) -> str:
 
 # ---------------------------------------------------------------- apply / undo
 
-def _install(dest: Path, data: bytes) -> None:
+def _mode_for(a: "Action") -> int | None:
+    """Private data keeps (at most) its source's permissions; anything going to the state dir is 0600."""
+    if a.root == "state":
+        return 0o600
+    try:
+        return (a.src.stat().st_mode & 0o777) if a.src is not None else None
+    except OSError:
+        return None
+
+
+def _install(dest: Path, data: bytes, mode: int | None = None) -> None:
     """Create dest atomically; never overwrite. A failed fallback write leaves no stub behind."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
-        with open(tmp, "wb") as f:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        if mode is not None:
+            try:
+                os.chmod(tmp, mode)
+            except OSError:
+                pass
         try:
             os.link(tmp, dest)
         except FileExistsError:
@@ -725,7 +770,7 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
             raise MigrateError(f"migration {stamp} already exists") from None
     mdir = base / stamp
     created, dirs = [], []
-    man = {"schema": 1, "created": stamp, "workspace": str(plan.workspace),
+    man = {"schema": 2, "created": stamp, "workspace": str(plan.workspace),
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
 
     def flush():
@@ -751,7 +796,9 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
                 except jobnote.ConflictError:
                     raise MigrateError(f"{a.rel}: changed while migrating; left alone") from None
             else:
-                _install(dest, data)     # ... then the file
+                _install(dest, data, mode=_mode_for(a))     # ... then the file
+            entry["installed"] = True    # only now is the file ours to remove on --undo
+            flush()
         flush()
     except BaseException:
         flush()    # leave a manifest of what did get created, so --undo still works
@@ -796,7 +843,9 @@ def undo(vault, stamp: str) -> list[str]:
     for f in reversed(man["files"]):
         base = vt if f["root"] == "vault" else sd
         p = base / f["rel"]
-        if not p.exists():
+        if f.get("installed") is False or (man.get("schema", 1) >= 2 and not f.get("installed")):
+            log.append(f"never installed (interrupted run), left alone: {f['root']}:{f['rel']}")
+        elif not p.exists():
             log.append(f"already gone: {f['root']}:{f['rel']}")
         elif sha(p.read_bytes()) != f["sha256"]:
             log.append(f"KEPT (edited since): {f['root']}:{f['rel']}")

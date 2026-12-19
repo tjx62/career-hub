@@ -86,7 +86,8 @@ Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architectur
 ## Safety rules (enforced, not aspirational)
 
 - **Fail-closed settings**: a malformed `Career Settings.md` **aborts** sync/ingest rather
-  than ever resurfacing an excluded employer. A settings-error banner appears on the dashboard.
+  than ever resurfacing an excluded employer: the command fails with the reason (the dashboard is
+  left as it was, not rewritten) and `add` refuses to run.
 - **Hand-edit detection**: generated notes are hashed (ledger in the state dir, keyed by vault);
   a hand-edited generated note is skipped and reported — never clobbered.
 - **Redaction backstop**: emails, phone numbers and absolute local paths never reach a

@@ -381,6 +381,7 @@ class GoldenRenderTests(unittest.TestCase):
         for note in sorted((self.vault / "Companies").glob("*.md")):
             text, _ = vs.apply_company_block(note.read_text("utf-8"),
                                              vs.render_company_block(ctx, note.stem))
+            text, _ = vs.add_owner_frontmatter(text, set())      # exactly what sync_companies writes
             out[f"Companies/{note.name}"] = text
         return out
 

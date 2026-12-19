@@ -3,7 +3,8 @@
 One source of truth per data type. "Vault" = your private Career folder, which is also its
 own private git repo. "Repo" = this shareable repository. "State dir" = machine-local
 folder outside the vault (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else
-`~/.local/state/career-hub`).
+`$XDG_STATE_HOME/career-hub`, else `~/.local/state/career-hub`; the engine refuses a state dir
+inside the vault, links included).
 
 | Data type | Canonical home | Mirror / consumer | Leaves the machine? |
 |---|---|---|---|

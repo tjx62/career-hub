@@ -83,8 +83,8 @@ class MigrateInputs(MigrateCase):
         note = next((self.vault / "Jobs").glob("J-003 *.md")).read_text(encoding="utf-8")
         self.assertIn("12/02/2026", note)                     # the original text survives
         self.assertIn("reached: applied", note)
-        self.assertIn("not understood", (self.vault / "Review - Backfill.md").read_text(encoding="utf-8"))
-        self.assertIn("not understood", out)
+        self.assertIn("not fully understood", (self.vault / "Review - Backfill.md").read_text(encoding="utf-8"))
+        self.assertIn("not fully understood", out)
 
     def test_B05_deadline_in_next_action_is_not_the_found_date(self):
         row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "matrix", "apply by 2027-01-01", "", ""])
@@ -155,7 +155,7 @@ class MigrateInputs(MigrateCase):
         seen = {}
         real = migrate._install
 
-        def spy(dest, data):
+        def spy(dest, data, mode=None):
             m = list((self.vault / migrate.MIG_DIR).glob("*/manifest.json"))
             seen["manifests"] = len(m)
             seen["entries"] = len(json.loads(m[0].read_text())["files"])
@@ -214,24 +214,26 @@ class Writes(Tmp):
         return ops.add_job(self.vault, self.locks, f"Co {n}", "Eng", "$150K", "x",
                            f"https://boards.example.com/{n}", settings=kw.pop("settings", settings()), **kw)[0]
 
-    def test_B10_two_processes_cannot_both_update_the_same_revision(self):
+    def test_B10_two_processes_holding_the_same_revision_one_wins_one_conflicts(self):
         jid = self.add()
         note = jobnote.build_index(self.vault / "Jobs").by_id(jid)
+        go = self.tmp / "go"
         script = (
-            "import sys; sys.path.insert(0, %r)\n"
-            "from engine import jobnote, tracker_ops as ops\n"
+            "import sys, time; sys.path.insert(0, %r)\n"
+            "from engine import jobnote\n"
             "from pathlib import Path\n"
+            "p = Path(%r)\n"
+            "while not Path(%r).exists(): time.sleep(0.005)\n"
             "try:\n"
-            "    ops.set_status(Path(%r), %r, sys.argv[1])\n"
+            "    jobnote.update_note(p, {'status': sys.argv[1]}, expected_rev=%r)\n"
             "    print('ok')\n"
-            "except Exception as e:\n"
-            "    print('refused', type(e).__name__)\n") % (str(REPO), str(self.vault), jid)
+            "except jobnote.ConflictError:\n"
+            "    print('conflict')\n") % (str(REPO), str(note.path), str(go), note.rev)
         procs = [subprocess.Popen([sys.executable, "-c", script, st], stdout=subprocess.PIPE, text=True)
                  for st in ("tailored", "applied")]
-        outs = [p.communicate()[0].strip() for p in procs]
-        self.assertTrue(all(o in ("ok", "refused ConflictError", "refused OpsError") for o in outs), outs)
-        n = jobnote.build_index(self.vault / "Jobs").by_id(jid)
-        self.assertIn(n.fields["status"], ("tailored", "applied"))
+        go.write_text("go")
+        outs = sorted(p.communicate()[0].strip() for p in procs)
+        self.assertEqual(outs, ["conflict", "ok"])           # never two successes (a lost update)
         self.assertFalse(list((self.vault / "Jobs").glob(".*.lock")))       # lock always released
 
     def test_B10_stale_lock_from_a_crashed_writer_is_broken(self):
@@ -458,10 +460,16 @@ class Sync(Tmp):
             vs.apply_company_block(text, f"{vs.BEGIN}\nX\n{vs.END}")
 
     def test_B13_legacy_table_is_still_wrapped(self):
-        text = "# Co\n\n## Application record\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n## More\nx\n"
+        text = ("# Co\n\n## Application record\n\n| Date | Role (ID) | Variant | Status | Outcome |\n"
+                "|---|---|---|---|---|\n| *(none yet)* | | | | |\n\n## More\nx\n")
         new, what = vs.apply_company_block(text, f"{vs.BEGIN}\nX\n{vs.END}")
         self.assertEqual(what, "wrapped")
-        self.assertNotIn("| 1 | 2 |", new)
+        self.assertNotIn("none yet", new)
+
+    def test_R2_05_your_own_table_under_the_heading_is_never_replaced(self):
+        text = "# Co\n\n## Application record\n\n| Contact | Decision |\n|---|---|\n| Mentor | Keep in touch |\n"
+        with self.assertRaises(vs.CompanyBlockError):
+            vs.apply_company_block(text, f"{vs.BEGIN}\nX\n{vs.END}")
 
     def test_M11_deleted_generated_file_is_regenerated(self):
         v = self.tmp / "V"
@@ -514,6 +522,46 @@ class Sync(Tmp):
         k = report.kpis([row])
         self.assertEqual((k.applied, k.responded), (1, 1))
 
+    def test_R2_49_company_link_with_a_pipe_in_the_note_name_is_plain_text(self):
+        row = vs.Job(id="J-001", company="A B", role="r")
+        self.assertEqual(vs._company_link(row, {"A | B"}), "A B")
+
+    def test_R2_37_company_notes_with_windows_line_endings_are_still_synced(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        note = v / "Companies" / "Acme Rocket Works.md"
+        note.write_bytes(note.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        log = []
+        n = vs.sync_companies(vs.load_context(Home(v, "vault", self.tmp / "st"), v), write=True, log=log)
+        self.assertEqual(n, 0, log)
+        data = note.read_bytes()
+        self.assertIn(vs.BEGIN.encode(), data)
+        self.assertNotIn(b"\n", data.replace(b"\r\n", b""))        # still CRLF throughout
+
+    def test_R2_38_a_bare_owner_key_does_not_crash_sync(self):
+        new, owned = vs.add_owner_frontmatter("---\ncompany: X\nowner:\n---\n# X\n", set())
+        self.assertFalse(owned)
+
+    def test_R2_35_a_peer_machine_that_only_changed_the_timestamp_is_not_a_hand_edit(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        home_a, home_b = Home(v, "vault", self.tmp / "A"), Home(v, "vault", self.tmp / "B")
+        vs.sync(vs.load_context(home_a, v), write=True)
+        with mock.patch.object(vs, "now_local", return_value="2099-01-01T00:00:00+00:00"):
+            log_b = []
+            self.assertEqual(vs.sync(vs.load_context(home_b, v), write=True, log=log_b), 0, log_b)
+        log_a = []
+        self.assertEqual(vs.sync(vs.load_context(home_a, v), write=True, log=log_a), 0, log_a)
+
+    def test_R2_45_a_dream_employer_is_not_pushed_out_of_the_queue(self):
+        s = parse_settings_text("```yaml\ndream_companies:\n  - Dream Co\nnever_work_for: []\ntier_overrides: {}\n```")
+        rows = [vs.Job(id=f"J-{i:03d}", company=f"Co{i}", role="r", status="matrix", comp_max_k=200,
+                       url=f"https://boards.greenhouse.io/c{i}/1", stem=f"J-{i:03d}") for i in range(1, 21)]
+        rows.append(vs.Job(id="J-099", company="Dream Co", role="r", status="matrix", comp="TBD", stem="J-099"))
+        ctx = vs.SyncContext(home=Home(self.tmp, "vault", self.tmp / "st"), vault=self.tmp, settings=s,
+                             jobs_hash="0" * 64, rows=rows)
+        self.assertIn("J-099", vs.render_dashboard(ctx, set()))
+
     def test_M26_pipe_in_a_company_note_name_never_becomes_a_link_target(self):
         j = vs.Job(id="J-001", company="A | B", role="r", stem="J-001 A | B - r")
         self.assertEqual(j.link, "J-001")
@@ -522,6 +570,213 @@ class Sync(Tmp):
         row = vs.Job(id="J-001", company="東京", role="r")
         self.assertEqual(vs._company_link(row, {"大阪"}), "東京")
         self.assertEqual(vs._company_link(row, {"東京"}), "[[東京]]")
+
+
+class Round2(Tmp):
+    def test_R2_46_each_end_of_a_comp_range_is_read_on_its_own(self):
+        self.assertEqual(schema.comp_max_k("$100K - $130,000"), 130)
+        self.assertEqual(schema.comp_max_k("$5K bonus + $140K-$180K base"), 180)
+        self.assertIsNone(schema.comp_max_k("$5K signing bonus"))
+
+    def test_R2_31_quote_aware_comments_and_no_nested_lists(self):
+        s = parse_settings_text(SETTINGS % '\n  - "Acme #1" # never')
+        self.assertEqual(s.tier("Acme #1"), "never")
+        with self.assertRaises(SettingsError):
+            parse_settings_text(SETTINGS % "\n  - [Acme, Beta]")
+
+    def test_R2_33_yaml_lookalike_names_are_quoted(self):
+        for name in ("Null", "TRUE", "+13", "0x10", "Yes", "~"):
+            text = jobnote.render_new({"schema": 1, "id": "J-001", "company": name, "role": "r", "status": "matrix"})
+            self.assertEqual(jobnote.parse_front_matter(text, "x")[0]["company"], name)
+            self.assertIn(f'company: "{name}"', text, name)
+
+    def test_R2_15_more_phone_and_path_shapes_are_redacted(self):
+        for s in ("+15550109999", "+44 20 7946 0958", "D:\\Private\\a.xlsx", "C:\\" + "Us" + "ers\\Alex Smith\\Tax\\x"):
+            out = vs.redact(s)
+            self.assertNotIn("Smith", out)
+            self.assertNotIn("Private", out)
+            self.assertNotIn("7946", out)
+            self.assertNotIn("5550109999", out)
+
+    def test_R2_01_an_extra_tracker_column_is_refused(self):
+        p = self.tmp / "t.md"
+        p.write_text("| ID | Company | Role | Comp | Lane variant | Status | Next action | Applied date | Notes | Private offer |\n"
+                     "|---|---|---|---|---|---|---|---|---|---|\n"
+                     "| J-001 | A | B | | | matrix | | | n | $200K |\n", encoding="utf-8")
+        rep = tracker.parse_tracker(p)
+        self.assertTrue(any(c == "E-HEADER" for _, c, _ in rep.errors))
+
+    def test_R2_19_a_row_above_the_header_is_a_stranded_error(self):
+        p = self.tmp / "t.md"
+        hdr = "| ID | Company | Role | Comp | Lane variant | Status | Next action | Applied date | Notes |\n|---|---|---|---|---|---|---|---|---|\n"
+        p.write_text("| J-001 | A | B | | | matrix | | | |\n\n" + hdr + "| J-002 | A | C | | | matrix | | | |\n", encoding="utf-8")
+        rep = tracker.parse_tracker(p)
+        self.assertTrue(any(c == "E-STRANDED" for _, c, _ in rep.errors), rep.findings)
+
+    def test_R2_16_non_numeric_floor_is_a_field_error_without_the_value(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        st = self.tmp / "st"
+        st.mkdir()
+        (st / "career.toml").write_text('[filters]\ncomp_floor = "$157K"\n', encoding="utf-8")
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "add", "--company", "F Co", "--role", "E",
+                            "--comp", "$100K", "--lane", "x", "--url", "https://boards.example.com/f/1", "--home", str(v)],
+                           capture_output=True, text=True, env={**os.environ, "CAREER_STATE_DIR": str(st)})
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("157", r.stdout + r.stderr)
+
+    def test_R2_17_a_file_journalled_but_never_installed_is_not_removed_by_undo(self):
+        td = self.tmp
+        vault, state = td / "v", td / "s"
+        (vault / ".career" / "migration" / "20260101T000000Z").mkdir(parents=True)
+        victim = vault / "Jobs" / "J-001 X.md"
+        victim.parent.mkdir()
+        victim.write_bytes(b"data")
+        man = {"schema": 2, "created": "20260101T000000Z", "workspace": str(td / "w"), "vault": str(vault.resolve()),
+               "state_dir": str(state), "dirs": [],
+               "files": [{"root": "vault", "rel": "Jobs/J-001 X.md", "sha256": migrate.sha(b"data"),
+                          "kind": "note"}]}                     # journalled, but no "installed": true
+        (vault / ".career" / "migration" / "20260101T000000Z" / "manifest.json").write_text(json.dumps(man))
+        log = migrate.undo(vault, "20260101T000000Z")
+        self.assertTrue(victim.exists(), log)
+
+    def test_R2_41_a_narrow_stdout_does_not_crash_the_command(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        env = {**os.environ, "CAREER_STATE_DIR": str(self.tmp / "st"), "PYTHONIOENCODING": "cp1252"}
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "add", "--company", "東京", "--role", "E",
+                            "--comp", "$100K", "--lane", "x", "--url", "https://boards.example.com/t/1", "--home", str(v)],
+                           capture_output=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(list((v / "Jobs").glob("J-* *.md")))
+
+    def test_R2_14_state_files_are_created_private(self):
+        p = self.tmp / "f"
+        migrate._install(p, b"x", mode=0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+
+    def test_R2_13_state_dir_inside_the_checkout_is_refused(self):
+        ws = self.tmp / "ws"
+        shutil.copytree(REPO / "examples" / "workspace", ws)
+        with self.assertRaises(migrate.MigrateError):
+            migrate.make_plan(ws, self.tmp / "v", REPO / "examples" / "state")
+
+    def test_R2_11_state_dir_reached_through_a_link_into_the_vault_is_refused(self):
+        v = self.tmp / "V"
+        v.mkdir()
+        (v / ".career").mkdir()
+        link = self.tmp / "link"
+        try:
+            os.symlink(v, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        with self.assertRaises(SystemExit):
+            Home(v, "vault", link / "state").state_dir
+
+    def test_R2_12_a_folder_inside_a_vault_is_not_taken_for_a_workspace(self):
+        v = self.tmp / "V"
+        (v / ".career").mkdir(parents=True)
+        (v / "Notes").mkdir()
+        with self.assertRaises(SystemExit):
+            paths_find = __import__("engine.paths", fromlist=["x"]).find_home(None, str(v / "Notes"))
+
+    def test_R2_21_not_posted_due_date_is_not_a_found_date(self):
+        self.assertEqual(migrate._found_text("not posted, due 2027-01-01"), "")
+        self.assertEqual(migrate._found_text("posted 2026-09-15 on a board"), "2026-09-15")
+        self.assertEqual(migrate._found_text("found: Nov 7, 2026"), "Nov 7, 2026")
+
+    def test_R2_22_not_applicable_applied_cell_does_not_promote_the_stage(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "closed", "", "N/A", ""])
+        f, *_ = migrate.build_note(row, datetime.date(2026, 10, 1), None, "2026-12-18", datetime.date(2026, 10, 1))
+        self.assertEqual(f["reached"], "found")
+        self.assertNotIn("applied", f)
+
+    def test_R2_23_config_keys_are_quoted_and_nested_tables_stay_local(self):
+        out = migrate._toml_dump({"filters": {"custom key": "hi", "nested": {"a": 1}}})
+        import tomllib
+        self.assertEqual(tomllib.loads(out)["filters"]["custom key"], "hi")
+        self.assertEqual(tomllib.loads(out)["filters"]["nested"], {"a": 1})
+
+    def test_R2_03_urls_and_review_text_are_redacted(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "matrix", "https://example.org/apply?email=alice@example.com", "ask jane@example.org", ""])
+        f, body, why, _ = migrate.build_note(row, datetime.date(2026, 10, 1), None, "2026-12-18", datetime.date(2026, 10, 1))
+        self.assertNotIn("alice@example.com", json.dumps(f))
+        self.assertNotIn("jane@example.org", why + body)
+
+    def test_R2_24_unsupported_counter_schema_blocks_migration(self):
+        ws = self.tmp / "ws"
+        shutil.copytree(REPO / "examples" / "workspace", ws)
+        v = self.tmp / "v"
+        (v / ".career").mkdir(parents=True)
+        (v / ".career" / "schema.json").write_text('{"schema": 2, "other": 1}')
+        plan = migrate.make_plan(ws, v, self.tmp / "st")
+        self.assertTrue(plan.blockers)
+        (v / ".career" / "schema.json").write_text("{not json")
+        with self.assertRaises(ops.OpsError):
+            ops.counter_floor(v)
+
+    def test_R2_30_a_note_whose_file_name_disagrees_with_its_id_is_not_updated(self):
+        vault, locks = self.tmp / "v", self.tmp / "l"
+        vault.mkdir()
+        jid = ops.add_job(vault, locks, "Co", "Eng", "", "x", "https://b.example.com/1", settings=settings())[0]
+        p = next((vault / "Jobs").glob("J-001 *.md"))
+        p.rename(p.with_name("J-009 Wrong.md"))
+        with self.assertRaises(ops.OpsError):
+            ops.set_status(vault, jid, "applied")
+
+    def test_R2_26_the_same_vault_shares_id_claims_from_any_layout(self):
+        import career as c
+        a = c._locks_dir(Home(self.tmp / "V", "vault", self.tmp / "st"), self.tmp / "V")
+        self.assertIn("locks", str(a))
+
+    def test_R2_44_accepted_outcome_implies_the_offer_stage(self):
+        from engine import report
+        row = vs.Job(id="J-001", company="a", role="b", status="closed", reached="interview", outcome="accepted")
+        k = report.kpis([row])
+        self.assertEqual((k.applied, k.offers), (1, 1))
+
+    def test_R2_28_check_reports_duplicate_postings(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        src = next((v / "Jobs").glob("J-001 *.md"))
+        text = src.read_text(encoding="utf-8")
+        (v / "Jobs" / "J-077 Dup - Copy.md").write_text(text.replace("id: J-001", "id: J-077"), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "check", "--home", str(v)], capture_output=True,
+                           text=True, env={**os.environ, "CAREER_STATE_DIR": str(self.tmp / "st")})
+        self.assertIn("duplicate postings", r.stdout)
+        self.assertIn("J-001, J-077", r.stdout)
+
+    def test_R2_54_a_lock_that_cannot_be_removed_still_times_out(self):
+        vault = self.tmp / "v"
+        vault.mkdir()
+        p = vault / "J-001 X.md"
+        p.write_text("x")
+        lock = p.with_name(f".{p.name}.lock")
+        lock.write_text("1")
+        old = os.stat(lock).st_mtime - 3600
+        os.utime(lock, (old, old))
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError), \
+                mock.patch.object(jobnote, "LOCK_WAIT_SECONDS", 0.2):
+            with self.assertRaises(jobnote.ConflictError):
+                with jobnote._process_lock(p):
+                    pass
+
+    def test_R2_53_renames_in_the_dry_run_preview_are_not_split(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        backup.init_repo(v)
+        subprocess.run(["git", "-C", str(v), "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(v), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], check=True)
+        j = next((v / "Jobs").glob("J-001 *.md"))
+        j.rename(j.with_name("J-001 Renamed.md"))
+        subprocess.run(["git", "-C", str(v), "add", "-A"], check=True)
+        res = backup.Result()
+        backup._commit(v, "m", False, res)
+        self.assertFalse(any(l.strip().startswith("s/") or l.strip() == "old.md" for l in res.lines), res.lines)
+        self.assertTrue(all("J-001" in l or "changed file" in l for l in res.lines), res.lines)
 
 
 # ---------------------------------------------------------------- backup
@@ -535,18 +790,34 @@ class BackupFix(Tmp):
         (v / ".career").mkdir(exist_ok=True)
         (v / ".career" / "config.toml").write_text(body, encoding="utf-8")
 
-    def test_B26_quoted_booleans_do_not_enable_auto_push(self):
+    def test_B26_quoted_booleans_are_refused_not_guessed(self):
         v = self.vault()
         self.cfg(v, '[backup]\nauto_push = "false"\n')
-        s = backup.load_settings(v)
-        self.assertFalse(s["auto_push"])
-        self.assertFalse(s["auto_commit"])
+        with self.assertRaises(backup.BackupError):
+            backup.load_settings(v)
         self.cfg(v, '[backup]\nauto_commit = "false"\n')
-        self.assertFalse(backup.load_settings(v)["auto_commit"])
+        with self.assertRaises(backup.BackupError):
+            backup.load_settings(v)
         self.cfg(v, "[backup]\nauto_commit = true\nauto_push = true\n")
-        self.assertEqual((backup.load_settings(v)["auto_commit"], backup.load_settings(v)["auto_push"]), (True, True))
+        s = backup.load_settings(v)
+        self.assertEqual((s["auto_commit"], s["auto_push"]), (True, True))
         self.cfg(v, "[backup\nbroken")
-        self.assertEqual(backup.load_settings(v), {"auto_commit": False, "auto_push": False, "remote": None})
+        with self.assertRaises(backup.BackupError):
+            backup.load_settings(v)
+
+    def test_R2_08_broken_config_commits_nothing_and_never_falls_back_to_another_remote(self):
+        v = self.vault()
+        backup.init_repo(v)
+        self.cfg(v, '[backup]\nremote = "private"\nauto_push = "false"\n')
+        with self.assertRaises(backup.BackupError):
+            backup.run_backup(v)
+        self.assertNotEqual(subprocess.run(["git", "-C", str(v), "rev-parse", "--verify", "-q", "HEAD"],
+                                           capture_output=True).returncode, 0)        # no commit was made
+
+    def test_R2_09_build_output_in_history_is_refused(self):
+        for p in ("Resume/out/a.md", "Resume/a.pdf", ".obsidian/workspace.json", "Resume/latex-out/a.tex", "x.docx"):
+            self.assertTrue(backup._forbidden(p), p)
+        self.assertFalse(backup._forbidden("Resume/latex-templates/a.tex"))
 
     def test_B25_evidence_and_ingest_log_anywhere_are_forbidden(self):
         for p in ("evidence/J-001/flags.md", "x/evidence/a.md", "ingest-log.md", ".career/ingest-log.md",

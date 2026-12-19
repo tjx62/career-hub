@@ -22,11 +22,13 @@ announced in the release notes and keeps a deprecation path.
 ## Exit codes
 
 - `check-jd`: `0` clean, `4` flagged, `1` unverified (a failed fetch, an unknown host). With
-  `--json`, stdout is exactly one JSON document (the `evidence:` line goes to stderr).
+  `--json`, stdout is exactly one JSON document (the `evidence:` line and any backup message go
+  to stderr); an unverified posting prints `{"verdict": "unverified", "error": ...}` and exits 1.
 - `check`: `0` fine, `3` the dashboard is stale (job notes or `Career Settings.md` changed
   since it was generated), `1` a job note is unreadable/invalid or ids clash. Lines that agents
   may match on: `vault-mirror: fresh`, `vault-mirror: STALE (run sync-vault)`, and
-  `SKIP <file>: hand-edited since last sync ...` for each generated note someone edited.
+  `SKIP <file>: hand-edited since last sync ...` for each generated note someone edited, and
+  `MISSING <file>` (also exit 3) for a generated file that went away.
 - `migrate --write`: `2` and nothing written while any `[ERROR]` line is shown (a row it could not
   convert, a stranded or mis-ordered tracker, an unreadable note already in `Jobs/`).
 
@@ -35,7 +37,10 @@ announced in the release notes and keeps a deprecation path.
 `J-nnn`, sequential, never reused: the next number is above every note, every id this machine ever
 claimed (`<state dir>/locks/`) and the counter `migrate` left in `.career/schema.json`. Preview it
 with `career next-id` (the id the next `add` will try; two machines can still collide offline, and
-`check` reports duplicate ids). `check-jd --jid` takes this form only.
+`check` reports duplicate ids and, as a warning, notes with the same company, role and url).
+Each `add` also raises `next_id` in `.career/schema.json` (it travels with the vault and never goes
+down), so an id survives a deleted note or a restored/moved vault. `check-jd --jid` takes this
+form only.
 
 ## State files (agent-owned, never in the vault)
 

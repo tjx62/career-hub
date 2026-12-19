@@ -166,10 +166,19 @@ def _parse_fenced(yaml_text: str) -> dict:
 
 def _plain_scalar(s: str) -> str:
     s = s.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        return s[1:-1]
+    if s[:1] in ("'", '"'):
+        close = s.find(s[0], 1)
+        if close < 0:
+            raise SettingsError(f"unterminated quoted value: {s!r}")
+        rest = s[close + 1:].strip()
+        if rest and not rest.startswith("#"):
+            raise SettingsError(f"unexpected text after a quoted value: {s!r}")
+        return s[1:close]
     # an unquoted scalar ends at a YAML comment (" #"): "- Acme # no consulting" is Acme
-    return re.split(r"\s+#", s, maxsplit=1)[0].strip()
+    val = re.split(r"\s+#", s, maxsplit=1)[0].strip()
+    if val[:1] in ("[", "{", "&", "*", "!", "|", ">"):
+        raise SettingsError(f"unsupported value {val!r}: use one plain company name per line")
+    return val
 
 
 def parse_settings_text(text: str) -> Settings:

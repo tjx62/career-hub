@@ -13,6 +13,8 @@ career.toml `vault_dir`, else --vault.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import re
 import hashlib
 import sys
 import tomllib
@@ -121,7 +123,10 @@ def cmd_verify(args) -> int:
 def _locks_dir(home, vault: Path) -> Path:
     import hashlib
     key = hashlib.sha256(str(vault.resolve()).encode()).hexdigest()[:12]
-    return home.state_dir / "locks" / key   # machine state: stays out of the vault
+    # keyed by the DESTINATION vault under the one machine state dir, so the same vault reached
+    # through --home or through a legacy --workspace --vault shares its id claims
+    root = home.state_dir if home.is_vault else paths.default_state_dir()
+    return root / "locks" / key   # machine state: stays out of the vault
 
 
 def cmd_add(args) -> int:
@@ -130,8 +135,10 @@ def cmd_add(args) -> int:
     vault = resolve_vault(args, cfg, home=home)
     settings = parse_settings(vault / "Career Settings.md")
     floor = cfg.get("filters", {}).get("comp_floor")
-    if (not home.is_vault and home.tracker_file.is_file() and not tracker_ops.has_counter(vault)
-            and not list((vault / "Jobs").glob("J-*.md"))):
+    if floor is not None and (isinstance(floor, bool) or not isinstance(floor, (int, float))):
+        print("error: [filters] comp_floor in your career.toml must be a number of $K (e.g. 150)", file=sys.stderr)
+        return 2
+    if not home.is_vault and home.tracker_file.is_file() and not tracker_ops.has_counter(vault):
         # the legacy tracker still holds the real ids (J-001...): a first job note would collide
         print(f"error: {home.tracker_file} is a legacy tracker that has not been migrated into "
               f"{vault}; run `career migrate --from <workspace> --to <vault> --write` first "
@@ -226,6 +233,11 @@ def cmd_check(args) -> int:
             print(f"[ERROR] job note: {pr}")
         print(f"jobs: {len(idx.notes)} note(s), {len(problems)} problem(s)")
         broken = bool(problems)
+        groups: dict = {}
+        for n in idx.notes:
+            groups.setdefault(n.dedupe_key(), []).append(n.id)
+        for ids in sorted(g for g in groups.values() if len(g) > 1):
+            print(f"[warning] duplicate postings (same company, role and url): {', '.join(ids)}")
         # generated notes are stamped with a hash of Jobs/ + Career Settings.md; an edit makes them stale
         if not (vault / "Career Dashboard.md").exists():
             print("vault-mirror: not generated yet (run sync-vault)")
@@ -237,10 +249,16 @@ def cmd_check(args) -> int:
             f = vault / rel
             if f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != digest:
                 print(f"SKIP {rel}: hand-edited since last sync (sync-vault will not overwrite it)")
+            elif not f.exists() and rel not in vs.RETIRED:
+                print(f"MISSING {rel}: generated earlier, now absent (run sync-vault)")
+                stale = True
     else:
         print("vault-mirror: no Jobs/ folder yet (add a job, or run migrate)")
     for stray in paths.find_conflict_copies(vault, vs.is_conflict_copy):
-        print(f"conflict-copy suspicious: {stray.relative_to(vault).as_posix()}")
+        rel = stray.relative_to(vault)
+        if rel.parts[0] == "Jobs" and re.match(r"J-\d+ ", rel.name):
+            continue      # same filter as sync-vault: a hyphenated role name is not a conflict copy
+        print(f"conflict-copy suspicious: {rel.as_posix()}")
     return 1 if broken else (3 if stale else 0)
 
 
@@ -318,6 +336,9 @@ def cmd_check_jd(args) -> int:
             rep = ph.scan_html(data.decode("utf-8", "replace"), board=kind, source=url)
     except ph.Unverified as exc:
         print(f"UNVERIFIED: {exc}", file=sys.stderr)
+        if args.json:
+            import json
+            print(json.dumps({"verdict": "unverified", "error": str(exc)}))
         return 1
 
     if args.json:
@@ -344,7 +365,7 @@ def cmd_check_jd(args) -> int:
     if args.write:
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
         (ev / ".").mkdir(parents=True, exist_ok=True)
-        (ev / ("raw.pdf" if args.file and str(f).lower().endswith(".pdf") else "raw.html")
+        (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
          ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
         (ev / "visible.txt").write_text(rep.visible_text + "\n", encoding="utf-8", newline="\n")
         (ev / "hidden.txt").write_text(rep.hidden_text + "\n", encoding="utf-8", newline="\n")
@@ -363,7 +384,8 @@ def cmd_check_jd(args) -> int:
             for q in phrases:
                 fh.write(f"# {args.jid or rep.sha256[:12]} sha256:{rep.sha256[:12]}\n{q}\n")
         print(f"evidence: {ev}", file=sys.stderr if args.json else sys.stdout)
-        backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
+        with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+            backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
 
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
@@ -425,6 +447,11 @@ def cmd_backup(args) -> int:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):    # a redirected Windows console (cp1252) must not crash on a name
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(prog="career.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -506,7 +533,7 @@ def main(argv=None) -> int:
     p.add_argument("--jid", help="tracker id for the evidence folder name")
     p.add_argument("--board", help="force board kind: greenhouse|ashby|lever")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/jd-evidence/")
+    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/vaults/<vault id>/jd-evidence/<jid>/")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.set_defaults(func=cmd_check_jd)

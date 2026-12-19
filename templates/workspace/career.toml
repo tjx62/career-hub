@@ -6,7 +6,7 @@
 max_pages = 2           # resume page limit for the pypdf gate
 
 [jobs]
-save_jd = false         # when true, JD capture writes jobs/jd/J-xxx.md (private, never mirrored)
+save_jd = false         # reserved: not read by this version
 
 [filters]
 comp_floor = 130        # USD base floor, $K
