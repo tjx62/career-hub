@@ -161,8 +161,15 @@ class TestWrite(MigrateCase):
         left = [p for p in tree(self.vault) if not p.startswith(".career/migration")]
         self.assertEqual(left, [note.relative_to(self.vault).as_posix()])
         self.assertEqual(tree(self.state), [])
+        # a kept file keeps the manifest, so a re-run can finish once the file is dealt with
         rc, out, _ = run("--to", str(self.vault), "--undo", stamp)
-        self.assertIn("already undone", out)
+        self.assertIn("KEPT (edited since)", out)
+        note.unlink()
+        rc, out, _ = run("--to", str(self.vault), "--undo", stamp)
+        self.assertIn("complete", out)
+        self.assertFalse((self.vault / ".career" / "migration").exists())
+        rc, out, err = run("--to", str(self.vault), "--undo", stamp)
+        self.assertNotEqual(rc, 0)
 
     def test_undo_then_migrate_again(self):
         stamp = [p.name for p in (self.vault / ".career" / "migration").iterdir()][0]

@@ -21,7 +21,7 @@ JD_FLAG_ENUM = ["clean", "flagged", "unverified"]
 # canonical key order used when a note is created
 FIELD_ORDER = [
     "schema", "id", "company", "role", "lane", "comp", "comp_max_k", "url",
-    "sightings", "status", "reached", "outcome", "found", "applied", "updated",
+    "sightings", "status", "reached", "outcome", "found", "found_estimated", "applied", "updated",
     "closed", "next", "source", "jd_flag", "aliases", "tags",
 ]
 REQUIRED = ["schema", "id", "company", "role", "status"]
@@ -133,6 +133,9 @@ def validate(fields: dict) -> list[str]:
         v = fields.get(k)
         if v not in (None, "") and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
             out.append(f"{k} must be a list of text")
+    v = fields.get("found_estimated")
+    if v is not None and not isinstance(v, bool):
+        out.append(f"found_estimated {v!r} must be true or false")
     v = fields.get("comp_max_k")
     if v not in (None, "") and (isinstance(v, bool) or not isinstance(v, (int, float))):
         out.append(f"comp_max_k {v!r} is not a number")

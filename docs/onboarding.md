@@ -142,11 +142,12 @@ vault: <your vault>
 config: ok
 state dir: <your state dir>
 settings: ok (dream=1, never=0, overrides=1)
-vault-mirror: not generated yet (run sync-vault)
+vault-mirror: not generated yet (run sync-vault --write, then check)
 ```
 
 (After `python career.py sync-vault --write` the last line reads `vault-mirror: fresh`;
-it reads `STALE` after you or an agent change a job note. `check` also reports stray
+it reads `STALE (run sync-vault --write, then check)` after you or an agent change a job note, and
+right after `migrate --write` (exit 3; that is expected, not a failure). `check` also reports stray
 conflict copies; `sync-vault` refuses to run on duplicate job ids.)
 
 ## 7 · Make it yours
@@ -173,7 +174,7 @@ The vault is its own private git repo, and that repo's private GitHub remote is 
 backup and your phone sync.
 
 ```bash
-python career.py backup --init     # git init + the allowlist .gitignore (no remote added)
+python career.py backup --init     # git init + the allowlist .gitignore (no remote added); safe to re-run
 cd "$CAREER_VAULT"
 git remote add origin <URL of a PRIVATE GitHub repo you created>
 cd -
@@ -184,6 +185,8 @@ From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` comm
 automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
 `.career/config.toml`). Check what would be committed with `career backup --dry-run`.
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
+`backup --init` first checks that git can author a commit; with no identity it changes nothing and
+prints the one-line fix (`git config user.name` / `user.email`, repo-local), then you re-run it.
 
 **Phone:** install the Obsidian Git plugin, clone the same private repo into a phone vault
 (HTTPS + a fine-scoped personal access token; SSH is not supported on mobile),
@@ -207,3 +210,21 @@ copy your `Career Settings.md` into the new vault (migrate does not create it, a
 `CAREER_STATE_DIR` to the same folder everywhere (cron jobs and agents too), or the floor, ledger,
 evidence and agent state will not be found. Sensitive-looking resume files (negotiation, offer,
 evidence...) are listed, not copied: move them to the state dir by hand.
+
+**Switch-over order:** `migrate --write` → copy `Career Settings.md` in → `sync-vault --write` →
+`check` (it says `STALE`, exit 3, until the sync has run) → open `Review - Backfill.md`. Most `found`
+dates are *estimates* (the tracker kept none): those notes carry `found_estimated: true`, the review
+note lists them grouped by day so you can confirm a whole day at once (delete the line, or fix
+`found` first), and the Pipeline report leaves them out of the 30/90-day windows (it says how many)
+until you do; "All time" still counts them.
+
+**Undoing it:** `migrate --to <vault> --undo <timestamp>` reverses the migration *and* a later
+`sync-vault --write`, byte for byte, but only what it can prove the engine wrote: files whose
+hash still matches the manifest or the sync ledger. It restores the Companies notes' managed
+blocks, removes the generated dashboard, Ingest Log mirror and `Reports/`, the migration manifest
+and the state dir's sync ledger. An edited file is **kept** and reported (the manifest then stays,
+so re-run `--undo` once you have dealt with it). Left behind on purpose: a `Jobs/Jobs.base` that
+was already in the vault before sync (it did not create it), generated files that were already
+synced before the migration (undo only reverses syncs made after it; if a later sync rewrote one it
+says so: run `sync-vault --write`), any file you made yourself, the
+vault's git history (backup commits), and the old workspace (never touched).
