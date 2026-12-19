@@ -644,7 +644,7 @@ def build_index(jobs_dir, strict: bool = False) -> Index:
         for pr in schema.validate(n.fields):
             idx.problems.append(f"{p.name}: {pr}")
         nid = n.fields.get("id")
-        if nid and not (p.name.startswith(f"{nid} ") or p.name == f"{nid}.md"):
+        if nid and not (p.name.startswith(f"{nid} ") or p.name.casefold() == f"{nid}.md".casefold()):
             idx.problems.append(f"{p.name}: file name does not start with its id {nid!r} "
                                 "(rename the file or fix `id`)")
     seen: dict[str, list[Path]] = {}

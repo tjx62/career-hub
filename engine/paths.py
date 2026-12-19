@@ -126,12 +126,31 @@ class Home:
                     # the vault is committed: a floor / exclude list must live in the local config
                     raise SystemExit(f"{f} has a [filters] table (comp floor / excludes are private): "
                                      f"move it to {self.local_config_file}")
+                if self.is_vault and f == self.durable_dir / "config.toml":
+                    prob = shared_config_problem(loaded)
+                    if prob:
+                        raise SystemExit(f"{f}: {prob}; move it to {self.local_config_file}")
                 for k, v in loaded.items():
                     if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                         cfg[k] = {**cfg[k], **v}
                     else:
                         cfg[k] = v
         return cfg
+
+
+SHARED_CONFIG_ALLOWED = {"engine": {"max_pages"}, "jobs": {"save_jd"},
+                         "backup": {"auto_commit", "auto_push", "remote"}}
+
+
+def shared_config_problem(data: dict) -> str | None:
+    """The vault's own .career/config.toml is committed and pushed: only these named keys may be in it."""
+    for tbl, val in data.items():
+        if tbl not in SHARED_CONFIG_ALLOWED or not isinstance(val, dict):
+            return f"{tbl!r} is not allowed in the shared config (private values belong in the local config)"
+        extra = sorted(set(val) - SHARED_CONFIG_ALLOWED[tbl])
+        if extra:
+            return f"[{tbl}] key(s) {', '.join(extra)} are not allowed in the shared config (it is backed up)"
+    return None
 
 
 def as_home(obj, state_dir: Path | None = None) -> Home:

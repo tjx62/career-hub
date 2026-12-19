@@ -15,6 +15,7 @@ legacy tracker table (engine/tracker.py) is frozen and read-only (``migrate``).
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -31,7 +32,23 @@ class OpsError(RuntimeError):
 
 
 def jobs_dir(vault: Path) -> Path:
-    return Path(vault) / "Jobs"
+    """The vault's Jobs/ folder. A link there could point the notes into the public checkout."""
+    jd = Path(vault) / "Jobs"
+    repo = Path(os.path.realpath(Path(__file__).resolve().parent.parent))
+    real = Path(os.path.realpath(jd))
+    if real == repo or repo in real.parents:
+        raise OpsError(f"{jd} resolves into the engine checkout (a public repo); point it somewhere private")
+    return jd
+
+
+def _no_dup_keys(pairs):
+    """json object_pairs_hook: two copies of a key make the counter ambiguous, so refuse."""
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"duplicate key {k!r}")
+        d[k] = v
+    return d
 
 
 def _today(on_date: str | None) -> str:
@@ -75,7 +92,7 @@ def _find(idx: jobnote.Index, jid: str) -> jobnote.Note:
 def has_counter(vault: Path) -> bool:
     """True once `.career/schema.json` carries a next_id (written by migrate, or set by hand)."""
     try:
-        data = json.loads((Path(vault) / ".career" / "schema.json").read_text(encoding="utf-8"))
+        data = json.loads((Path(vault) / ".career" / "schema.json").read_text(encoding="utf-8"), object_pairs_hook=_no_dup_keys)
         return isinstance(data.get("next_id"), int) and not isinstance(data.get("next_id"), bool)
     except (OSError, ValueError, AttributeError):
         return False
@@ -89,7 +106,7 @@ def counter_floor(vault: Path) -> int:
     if not f.exists():
         return 0
     try:
-        data = json.loads(f.read_text(encoding="utf-8"))
+        data = json.loads(f.read_text(encoding="utf-8"), object_pairs_hook=_no_dup_keys)
     except (OSError, ValueError):
         raise OpsError(f"{f} is not readable JSON; fix or restore it (it holds the id counter)") from None
     if not isinstance(data, dict):
@@ -110,7 +127,7 @@ def _bump_counter(vault: Path, number: int) -> None:
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         with jobnote._process_lock(f):        # re-read under the lock: the counter only ever goes up
-            data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+            data = json.loads(f.read_text(encoding="utf-8"), object_pairs_hook=_no_dup_keys) if f.exists() else {}
             if not isinstance(data, dict):
                 return
             cur = data.get("next_id")
