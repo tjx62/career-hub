@@ -156,7 +156,7 @@ def cmd_add(args) -> int:
                          default=0)
     if not home.is_vault and home.tracker_file.is_file():
         trep = tracker_mod.parse_tracker(home.tracker_file)
-        if trep.errors:
+        if trep.errors or any(c == "W-OVERFLOW" for _, c, _ in trep.findings):
             print("error: the legacy tracker has errors (run `career check`); refusing to add until it is "
                   "fixed or migrated", file=sys.stderr)
             return 1
@@ -385,6 +385,12 @@ def cmd_check_jd(args) -> int:
         print("policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)")
 
     if args.write:
+        for d in (ws.evidence_dir / (args.jid or rep.sha256[:12]), ws.canary_file.parent):
+            rd, repo = Path(os.path.realpath(d)), Path(os.path.realpath(REPO))
+            if rd == repo or repo in rd.parents:
+                print(f"error: {d} is inside the engine checkout (a public repo); evidence is private. "
+                      "Use a workspace or vault outside it", file=sys.stderr)
+                return 2
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
         (ev / ".").mkdir(parents=True, exist_ok=True)
         (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
