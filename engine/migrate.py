@@ -360,6 +360,11 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         known.add(src)
         a = Action(kind, root, rel, src=src)
         _classify(a)
+        twin = next((x for x in plan.actions if x.root == root and x.rel == rel), None)
+        if twin is not None:     # two sources map to one destination (e.g. resume/out + out)
+            if twin.sha != a.sha:
+                plan.note_conflicts.append(f"{root}:{rel}: two different sources map here; kept the first")
+            return
         dest = plan.root_path(root) / rel
         if dest.exists():
             a.state = "same" if dest.is_file() and sha(dest.read_bytes()) == a.sha else "differs"
@@ -557,6 +562,7 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
     mdir = plan.vault / MIG_DIR / stamp
     if mdir.exists():
         raise MigrateError(f"migration {stamp} already exists")
+    _check_dest(plan, Action("manifest", "vault", (MIG_DIR / stamp / "manifest.json").as_posix()))
     created, dirs = [], []
     man = {"schema": 1, "created": stamp, "workspace_name": plan.workspace.name,
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
@@ -598,6 +604,18 @@ def undo(vault, stamp: str) -> list[str]:
     if man.get("undone"):
         return [f"migration {stamp} was already undone"]
     sd = Path(man["state_dir"])
+    # validate every path first (symlinks must not lead out of the vault/state dir): all-or-nothing
+    for f in man["files"]:
+        if f["root"] not in ("vault", "state"):
+            raise MigrateError(f"bad manifest entry {f.get('rel')!r}")
+        base = (vt if f["root"] == "vault" else sd).resolve()
+        p = (vt if f["root"] == "vault" else sd) / f["rel"]
+        real = p.parent.resolve()
+        if (real != base and base not in real.parents) or p.is_symlink() or ".." in Path(f["rel"]).parts:
+            raise MigrateError(f"{f['root']}:{f['rel']} resolves outside its root through a symlink; nothing undone")
+    mreal = mfile.parent.resolve()
+    if vt.resolve() not in mreal.parents:
+        raise MigrateError("the migration folder resolves outside the vault; nothing undone")
     log, kept = [], 0
     for f in reversed(man["files"]):
         base = vt if f["root"] == "vault" else sd
@@ -611,8 +629,11 @@ def undo(vault, stamp: str) -> list[str]:
             p.unlink()
             log.append(f"removed: {f['root']}:{f['rel']}")
     for d in man.get("dirs", []):
+        dp = Path(d)
+        if dp.is_symlink() or not any(r == dp.parent.resolve() or r in dp.parent.resolve().parents for r in (vt.resolve(), sd.resolve())):
+            continue
         try:
-            Path(d).rmdir()      # only if empty
+            dp.rmdir()      # only if empty
         except OSError:
             pass
     man["undone"] = True

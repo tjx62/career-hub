@@ -214,6 +214,36 @@ class TestSymlinks(MigrateCase):
         self.assertEqual(tree(self.vault), [])
 
 
+class TestMoreGuards(MigrateCase):
+    def test_manifest_dir_symlink_refused(self):
+        (self.vault / ".career").mkdir(parents=True)
+        (self.vault / ".career" / "migration").symlink_to(self.ws)
+        before = self.snapshot()
+        rc, _, err = run(*self.args, "--write")
+        self.assertEqual(rc, 2)
+        self.assertEqual(before, self.snapshot())
+
+    def test_undo_never_follows_symlink_into_workspace(self):
+        run(*self.args, "--write")
+        stamp = [p.name for p in (self.vault / ".career" / "migration").iterdir()][0]
+        shutil.rmtree(self.vault / "Resume")
+        (self.vault / "Resume").symlink_to(self.ws / "resume")
+        before = self.snapshot()
+        rc, _, err = run("--to", str(self.vault), "--undo", stamp)
+        self.assertEqual(rc, 2)
+        self.assertEqual(before, self.snapshot())
+
+    def test_same_destination_from_two_sources(self):
+        (self.ws / "resume" / "out").mkdir()
+        (self.ws / "resume" / "out" / "r.pdf").write_bytes(b"%PDF")      # same bytes as out/r.pdf
+        (self.ws / "resume" / "out" / "z.pdf").write_bytes(b"A")
+        (self.ws / "out" / "z.pdf").write_bytes(b"B")                     # differing twin
+        rc, out, err = run(*self.args, "--write")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("two different sources", out)
+        self.assertEqual((self.vault / "Resume/out/r.pdf").read_bytes(), b"%PDF")
+
+
 class TestGitDates(unittest.TestCase):
     def test_first_seen_from_history(self):
         import subprocess
