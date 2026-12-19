@@ -120,10 +120,11 @@ def check_identity(vault: Path) -> str | None:
     if not missing:
         return None
     repo = f'git -C "{vault}" '
-    init = "" if is_repo_root(vault) else f'git -C "{vault}" init -q && '
+    init = "" if is_repo_root(vault) else f'{repo}init -q; '
+    # `;` not `&&`: the line must paste into Windows PowerShell 5.1 as well as bash
     return ("git has no author identity, so no backup commit can be made; fix: "
-            f'{init}{repo}config user.name "Your Name" && {repo}config user.email "you@example.com"'
-            "   # repo-local; then re-run the same command")
+            f'{init}{repo}config user.name "Your Name"; {repo}config user.email "you@example.com"'
+            "   # repo-local, use your own name and email; then re-run the same command")
 
 
 def init_repo(vault: Path, write: bool = True) -> list[str]:

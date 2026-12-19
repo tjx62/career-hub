@@ -42,8 +42,8 @@ python scripts/install_hooks.py
 
 ## 2 · Create your vault
 
-The vault is your Career folder. Start from the fictional example (or the blank
-skeleton in `templates/vault/`):
+The vault is your Career folder. Start from the fictional example vault (the blank skeleton
+in `templates/vault/` has no resume blocks yet, so it is for later, once you have your own):
 
 ```bash
 cp -r examples/vault "$HOME/Career"    # PowerShell: Copy-Item -Recurse examples\vault "$HOME\Career"
@@ -215,9 +215,7 @@ backup and your phone sync.
 
 ```bash
 python career.py backup --init     # git init + the allowlist .gitignore (no remote added); safe to re-run
-cd "$CAREER_VAULT"
-git remote add origin <URL of a PRIVATE GitHub repo you created>
-cd -
+git -C "$CAREER_VAULT" remote add origin <URL of a PRIVATE GitHub repo you created>   # PowerShell: git -C "$env:CAREER_VAULT" remote add origin <URL>
 python career.py backup            # commit everything allowed, push (never forced)
 ```
 
@@ -230,7 +228,7 @@ automatically, and `career backup` pushes (or set `auto_push = true` under `[bac
 `.career/config.toml`). Check what would be committed with `career backup --dry-run`.
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
 `backup --init` first checks that git can author a commit; with no identity it changes nothing and
-prints a one-line fix (`git init` plus repo-local `git config user.name` / `user.email`): copy and run that line, with
+prints a one-line fix (`git init` plus repo-local `git config user.name` / `user.email`): copy and run that line (it uses `;`, so it pastes into PowerShell too), with
 your own name and email, then re-run `backup --init`.
 
 **Phone:** install the Obsidian Git plugin, clone the same private repo into a phone vault

@@ -38,8 +38,8 @@ python career.py backup --init          # make the vault its own git repo + allo
 
 (Run those from the clone, with the venv active; if you would rather not activate it, call
 `.venv/bin/python` (Windows: `.venv\Scripts\python`) instead of `python`.) `backup --init` needs a
-git identity: if it stops and prints a fix, run the `git config user.name` / `user.email` lines
-it shows, then re-run it.
+git identity: if it stops and prints a fix, run the `git` line it
+prints (with your own name and email), then re-run it.
 
 Then replace the fiction with you: fill `Resume/resume-source.md` (the only resume file you
 hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
