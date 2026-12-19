@@ -79,6 +79,7 @@ def make_vault(tmp: Path) -> Path:
     return v
 
 
+@unittest.skipIf(os.name == "nt", "Windows cannot create files with illegal characters")
 class RenameUnsafe(unittest.TestCase):
     def test_plan_dry_run_changes_nothing(self):
         with tempfile.TemporaryDirectory() as t:
@@ -163,6 +164,7 @@ class RenameUnsafe(unittest.TestCase):
             self.assertIn("rename-unsafe", hint)
 
 
+@unittest.skipIf(os.name == "nt", "Windows cannot create files with illegal characters")
 class Cli(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
