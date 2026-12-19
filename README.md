@@ -44,8 +44,14 @@ hand-edit), swap block ids in `resume/tailored/*.md`, and work the tracker.
 | `check` | tracker integrity + settings validity + mirror staleness (read-only) |
 | `sync-vault` | regenerate the Obsidian mirrors + managed application-record blocks (dry-run by default; `--write` applies) |
 
-Workspace resolution: `--workspace`, else `$CAREER_HOME`, else walk up from the CWD for
-`career.toml`. All commands: `python career.py --help`.
+Home resolution (`engine/paths.py`): `--home`, else `$CAREER_VAULT`, else walk up from the CWD
+for a vault (a folder with a hidden `.career/`) or an old-style workspace (`career.toml`).
+`--workspace` and `$CAREER_HOME` still work but are deprecated. In a vault, resume files live in
+`Resume/`, durable machine files (canary phrases, config) in `.career/`, and local-only state
+(JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
+(`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `~/.local/state/career-hub`).
+`check` scans the whole vault tree for conflict copies. `add`/`status`/`sync-vault` still need an
+old-style workspace until the job-note port lands. All commands: `python career.py --help`.
 
 ## Where your data lives (one source of truth per type)
 

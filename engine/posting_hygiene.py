@@ -808,8 +808,10 @@ def render_flags_md(report: HygieneReport, jid: str | None = None) -> str:
 
 
 # --------------------------------------------------------------------------- compose guard
-def load_canary_phrases(workspace: Path) -> list[str]:
-    p = workspace / "jobs" / "canary-phrases.txt"
+def load_canary_phrases(workspace) -> list[str]:
+    """`workspace` is a Home or a bare path (engine.paths resolves the canary file)."""
+    from engine import paths
+    p = paths.as_home(workspace).canary_file
     if not p.exists():
         return []
     out = []
