@@ -104,7 +104,7 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
         warnings.append(f"posted comp max ${comp_max:g}K is below the configured floor "
                         f"${comp_floor_k:g}K (job added; consider excluding)")
 
-    new_id = jobnote.allocate_id(idx, locks_dir)
+    new_id = "J-000"  # placeholder: validate before claiming a real id
     fields: dict = {
         "schema": schema.SCHEMA_VERSION, "id": new_id, "company": company.strip(),
         "role": role.strip(), "lane": lane, "comp": comp,
@@ -120,6 +120,11 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
     if status in TERMINAL:
         fields["closed"] = today
     fields = {k: v for k, v in fields.items() if v is not None}
+    problems = schema.validate(fields)
+    if problems:
+        raise OpsError("refusing to create an invalid job note: " + "; ".join(problems))
+    new_id = jobnote.allocate_id(idx, locks_dir)
+    fields["id"] = new_id
     body = f"\n## Notes\n\n{notes.strip()}\n" if notes and notes.strip() else ""
     path = jd / jobnote.note_filename(new_id, company, role)
     try:
@@ -132,6 +137,9 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
 def _update(vault: Path, jid: str, build) -> tuple[jobnote.Note, jobnote.Note]:
     idx = _index(vault)
     before = _find(idx, jid)
+    bad = [pr for pr in schema.validate(before.fields)]
+    if bad:
+        raise OpsError(f"{before.path.name} fails the schema; fix it first: " + "; ".join(bad))
     try:
         after = jobnote.update_note(before.path, build, expected_rev=before.rev)
     except jobnote.JobNoteError as e:

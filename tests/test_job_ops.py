@@ -118,6 +118,22 @@ class JobOpsTests(unittest.TestCase):
         with self.assertRaises(ops.OpsError):
             ops.set_status(self.vault, "J-001", "applied")
 
+    def test_add_refuses_invalid_fields_without_burning_an_id(self):
+        with self.assertRaises(ops.OpsError):
+            ops.add_job(self.vault, self.locks, "  ", "Engineer", "$1K", "x", "https://b.example.com/1")
+        self.assertEqual(self.add(), "J-001")
+
+    def test_status_refuses_note_failing_schema(self):
+        jid = self.add()
+        p = self.note(jid).path
+        p.write_text(p.read_text(encoding="utf-8").replace("schema: 1", "schema: 2"), encoding="utf-8")
+        before = p.read_bytes()
+        with self.assertRaises(ops.OpsError):
+            ops.set_status(self.vault, jid, "applied")
+        with self.assertRaises(ops.OpsError):
+            ops.set_outcome(self.vault, jid, "ghosted")
+        self.assertEqual(p.read_bytes(), before)
+
     def test_similar_posting_warns(self):
         self.add()
         _, w = ops.add_job(self.vault, self.locks, "Example Co 1", "Engineer", "$150K",
