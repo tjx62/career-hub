@@ -30,6 +30,15 @@ def settings(never="[]"):
     return parse_settings_text(SETTINGS % never)
 
 
+def setUpModule():
+    # these tests init repos and commit with `git -c`; init now insists git can author a commit
+    p = __import__("unittest.mock", fromlist=["x"]).patch.dict(os.environ, {
+        "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 class Tmp(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()

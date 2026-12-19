@@ -10,7 +10,11 @@ to its outcome node, or to "In flight" while it is still active. Screen is folde
 Applied -> Interview step (mockup 2's compact card) but counts as a response in the KPIs.
 
 Cohort: a job belongs to a window by its ``found`` date (falling back to ``applied``, then
-``updated``); jobs with no date at all appear only in "All time".
+``updated``); jobs with no date at all appear only in "All time". A job whose ``found`` date is only an
+estimate (``found_estimated``, set by ``career migrate`` from the tracker's file date) is also
+left out of the 30/90-day windows: a guessed date would put a whole backlog on one day and make
+"last 30 days" a statement nobody observed. The card says how many were left out; they stay in
+"All time", which does not depend on dates.
 """
 from __future__ import annotations
 
@@ -83,6 +87,8 @@ def select(rows, today: date, days: int | None) -> list:
     start = today - timedelta(days=days - 1)   # `days` calendar dates, today included
     out = []
     for r in rows:
+        if getattr(r, "found_estimated", False):
+            continue
         d = cohort_date(r)
         if d is not None and start <= d <= today:
             out.append(r)
@@ -100,6 +106,11 @@ class Kpis:
 
     def rate(self, n: int) -> str:
         return f"{round(100 * n / self.applied)}%" if self.applied else "—"
+
+
+def estimated_count(rows) -> int:
+    """Jobs whose found date is a guess: left out of the dated windows."""
+    return sum(1 for r in rows if getattr(r, "found_estimated", False))
 
 
 def kpis(rows) -> Kpis:
@@ -379,6 +390,11 @@ def render_card(rows, today: date) -> str:
         lines.append(f"> [!abstract]{'+' if i == 0 else '-'} {title} · {k.found} found, {k.applied} applied")
         lines += ["> " + ln for ln in kpi_table(k)]
         lines += [">", f"> ![[pipeline-{key}.svg]]"]
+        if days is not None and estimated_count(rows):
+            n = estimated_count(rows)
+            lines += [">", f"> *{n} job{'s' if n != 1 else ''} with an estimated found date "
+                      f"{'are' if n != 1 else 'is'} left out of this window (still counted in All time); "
+                      "confirm the dates in `Review - Backfill.md`.*"]
         if days == 30 and k.applied:
             lines += [">", "> *Young cohort: recent applications are still resolving, so these rates "
                       "will keep moving.*"]

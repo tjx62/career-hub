@@ -102,10 +102,42 @@ def _refuse_workspace(vault: Path) -> None:
                           "migrated vault; run `career migrate` first and back up the vault")
 
 
+def check_identity(vault: Path) -> str | None:
+    """None when git can author a commit here (name + email from any config or env), else
+    a one-line fix. Asked of git itself, so it matches what `git commit` will do."""
+    # before the repo exists, ask from a neutral folder: a parent repo's local config would answer
+    # for the vault now, and stop applying once the vault has its own .git
+    probe = vault
+    if not is_repo_root(vault):
+        import tempfile
+        probe = Path(tempfile.mkdtemp(prefix="career-ident-"))
+    try:
+        missing = any(_git(probe, "var", who, check=False).returncode != 0
+                      for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"))
+    finally:
+        if probe != vault:
+            shutil.rmtree(probe, ignore_errors=True)
+    if not missing:
+        return None
+    repo = f'git -C "{vault}" '
+    init = "" if is_repo_root(vault) else f'git -C "{vault}" init -q && '
+    return ("git has no author identity, so no backup commit can be made; fix: "
+            f'{init}{repo}config user.name "Your Name" && {repo}config user.email "you@example.com"'
+            "   # repo-local; then re-run the same command")
+
+
 def init_repo(vault: Path, write: bool = True) -> list[str]:
-    """git init inside the vault + install the allowlist .gitignore. Never adds a remote."""
+    """git init inside the vault + install the allowlist .gitignore. Never adds a remote.
+
+    Safe to re-run: an existing repo and .gitignore are kept. Without a git author identity it
+    fails BEFORE touching anything (a repo with no possible first commit is a half-set-up repo)."""
     _refuse_workspace(vault)
     out = []
+    problem = check_identity(vault)
+    if problem and write:
+        raise BackupError(problem)
+    if problem:
+        out.append("WARNING: " + problem)
     if is_repo_root(vault):
         out.append("already a git repo (nothing to init)")
     else:
@@ -273,6 +305,10 @@ def run_backup(vault: Path, write: bool = True, push: bool = True,
     _refuse_workspace(vault)
     _preflight(vault)
     settings = load_settings(vault)      # a broken [backup] config stops us BEFORE anything is committed
+    if write:
+        problem = check_identity(vault)  # before `git add`: never leave staged files behind a failed commit
+        if problem:
+            raise BackupError(problem)
     _commit(vault, message, write, res)
     if push:
         _push(vault, settings, write, res)

@@ -20,6 +20,7 @@ Safety properties (all verified in tests):
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -133,6 +134,7 @@ class Job:
     closed: str = ""
     next: str = ""
     jd_flag: str = ""
+    found_estimated: bool = False    # `found` was guessed (migrate), not recorded
     stem: str = ""          # note file name without .md: the wikilink target
 
     @property
@@ -165,7 +167,7 @@ def job_from_fields(f: dict, stem: str = "") -> Job:
                sightings=tuple(f.get("sightings") or ()), status=t("status").strip().lower(),
                reached=t("reached"), outcome=t("outcome"), found=t("found"), applied=t("applied"),
                updated=t("updated"), closed=t("closed"), next=t("next"), jd_flag=t("jd_flag"),
-               stem=stem)
+               found_estimated=f.get("found_estimated") is True, stem=stem)
 
 
 @dataclass
@@ -517,8 +519,10 @@ class Ledger:
     def prior_hash(self, rel: str) -> str | None:
         return self.section.get("files", {}).get(rel)
 
-    def record(self, rel: str, digest: str, jobs_hash: str) -> None:
+    def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False) -> None:
         self.section.setdefault("files", {})[rel] = digest
+        if created:     # sync made this file (it was absent): `migrate --undo` may remove it again
+            self.section.setdefault("created", {})[rel] = True
         self.section["jobs_hash"] = jobs_hash
         self.section["last_sync"] = now_local()
         self.data["jobs_hash"] = jobs_hash
@@ -526,7 +530,20 @@ class Ledger:
 
     def forget(self, rel: str) -> None:
         self.section.get("files", {}).pop(rel, None)
+        self.section.get("created", {}).pop(rel, None)
 
+    def record_company(self, rel: str, before: bytes, after: bytes) -> None:
+        """A Companies note sync rewrote: keep the note as it was before the FIRST sync write of
+        an unbroken chain (a later sync of our own output keeps the original), for `migrate --undo`."""
+        comps = self.section.setdefault("companies", {})
+        old, sb = comps.get(rel), hashlib.sha256(before).hexdigest()
+        chained = bool(old) and old.get("after") == sb          # nobody touched it since our last write
+        comps[rel] = {"after": hashlib.sha256(after).hexdigest(),
+                      "prev_b64": old["prev_b64"] if chained else base64.b64encode(before).decode("ascii"),
+                      # sha of the note before each sync write in this unbroken chain (a change made by
+                      # anyone else in between starts a new chain)
+                      "inputs": (old.get("inputs", []) + [sb]) if chained else [sb]}
+        self.section["last_sync"] = now_local()
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         jobnote.atomic_write(self.path, (json.dumps(self.data, indent=2, sort_keys=True) + "\n").encode("utf-8"))
@@ -632,7 +649,7 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                 log.append(f"SKIP {rel}: changed while syncing; run sync-vault again")
                 skipped += 1
                 continue
-            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash)
+            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash, created=before is None)
             log.append(f"WRITE {rel}")
         else:
             state = "new" if current is None else (
@@ -682,6 +699,7 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
         log.append("Companies/ not present; block migration skipped")
         return 0
     skipped = 0
+    ledger = Ledger(context.state_dir / ".vault-sync.json", context.vault) if write else None
     for note in sorted(companies.glob("*.md")):
         raw = note.read_bytes()
         crlf = b"\r\n" in raw
@@ -700,6 +718,7 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             try:   # atomic, and refused if the note changed since it was read (never a blind overwrite)
                 out = new_text.replace("\n", "\r\n") if crlf else new_text    # keep the file's own newlines
                 jobnote.atomic_write(note, out.encode("utf-8"), expect=raw)
+                ledger.record_company(f"Companies/{note.name}", raw, out.encode("utf-8"))
             except jobnote.ConflictError:
                 log.append(f"SKIP Companies/{note.name}: changed while syncing; run sync-vault again")
                 skipped += 1
@@ -707,6 +726,8 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             log.append(f"WRITE Companies/{note.name}: {what}")
         else:
             log.append(f"DRY Companies/{note.name}: {what} ({len(new_text) - len(text):+d} bytes)")
+    if ledger is not None:
+        ledger.save()
     return skipped
 
 
