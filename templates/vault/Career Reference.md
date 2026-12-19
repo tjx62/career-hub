@@ -35,7 +35,8 @@ a command is not yet wired.)*
 ## Safety rules the engine enforces
 
 - **Fail-closed settings**: a malformed `Career Settings.md` aborts sync and ingest rather
-  than ever resurfacing an excluded employer; a settings-error banner appears on the dashboard.
+  than ever resurfacing an excluded employer; the command fails with the reason, `add` refuses to run, and
+  the dashboard keeps its last good version.
 - **Hand-edit detection**: generated files are hashed; if you edit one by hand it is
   skipped (never clobbered) and reported — resolve then delete its ledger entry. The
   generated notes carry `jobs sha256:<12 hex>`, so a stale one is provable.

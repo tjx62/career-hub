@@ -34,7 +34,7 @@ class BackupTests(unittest.TestCase):
         self.td = tempfile.TemporaryDirectory()
         self.tmp = Path(self.td.name)
         self.addCleanup(self.td.cleanup)
-        p = mock.patch.dict(os.environ, ENV)
+        p = mock.patch.dict(os.environ, {**ENV, "CAREER_STATE_DIR": str(self.tmp / "state")})
         p.start()
         self.addCleanup(p.stop)
         self.vault = make_vault(self.tmp / "Career")

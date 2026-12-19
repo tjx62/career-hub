@@ -2,7 +2,7 @@
 """career.py — the career-hub CLI (plan D9).
 
 Commands: init · compose · verify · add · status · outcome · check · sync-vault · report · migrate · backup.
-`add`, `status` and `outcome` read/write one note per job under <vault>/Jobs/ (vault required).
+`add`, `status` and `outcome` (and the read-only `next-id`) read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
 for a vault (.career/ folder) or an old-style workspace (career.toml). --workspace and
@@ -13,6 +13,10 @@ career.toml `vault_dir`, else --vault.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
+import re
+import hashlib
 import sys
 import tomllib
 from pathlib import Path
@@ -20,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import backup as backup_mod  # noqa: E402
+from engine import jobnote as jobnote_mod  # noqa: E402
 from engine import migrate as migrate_mod  # noqa: E402
 from engine import paths  # noqa: E402
 from engine import report  # noqa: E402
@@ -48,8 +53,11 @@ def load_config(home) -> dict:
 
 
 def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | None:
-    v = (getattr(args, "vault", None) or (home.vault_dir if home else None)
-         or cfg.get("vault_dir"))
+    given = getattr(args, "vault", None)
+    if given and home is not None and home.vault_dir is not None and \
+            Path(given).resolve() != home.vault_dir.resolve():
+        raise SystemExit(f"--vault {given} and --home {home.root} are different vaults; pass only one")
+    v = (given or (home.vault_dir if home else None) or cfg.get("vault_dir"))
     if not v:
         if required:
             raise SystemExit("vault dir unknown: pass --vault or set vault_dir in career.toml")
@@ -59,6 +67,11 @@ def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | N
         if required:
             raise SystemExit(f"vault dir does not exist: {p}")
         return None
+    repo = REPO.resolve()
+    rp = p.resolve()
+    if rp == repo or repo in rp.parents:
+        raise SystemExit(f"{p} is inside the engine checkout (a public repo); copy the vault elsewhere "
+                         "before running commands that write to it")
     return p
 
 
@@ -119,7 +132,13 @@ def cmd_verify(args) -> int:
 def _locks_dir(home, vault: Path) -> Path:
     import hashlib
     key = hashlib.sha256(str(vault.resolve()).encode()).hexdigest()[:12]
-    return home.state_dir / "locks" / key   # machine state: stays out of the vault
+    # keyed by the DESTINATION vault under the one machine state dir, so the same vault reached
+    # through --home or through a legacy --workspace --vault shares its id claims
+    root = home.state_dir if home.is_vault else paths.default_state_dir()
+    rr, rv = Path(root).resolve(), vault.resolve()
+    if rr == rv or rv in rr.parents:
+        raise SystemExit(f"the state dir {root} is inside the vault {vault}; set CAREER_STATE_DIR outside it")
+    return root / "locks" / key   # machine state: stays out of the vault
 
 
 def cmd_add(args) -> int:
@@ -128,6 +147,25 @@ def cmd_add(args) -> int:
     vault = resolve_vault(args, cfg, home=home)
     settings = parse_settings(vault / "Career Settings.md")
     floor = cfg.get("filters", {}).get("comp_floor")
+    if floor is not None and (isinstance(floor, bool) or not isinstance(floor, (int, float))):
+        print("error: [filters] comp_floor in your career.toml must be a number of $K (e.g. 150)", file=sys.stderr)
+        return 2
+    legacy_max = 0
+    if not home.is_vault and home.tracker_file.is_file():
+        legacy_max = max((schema_mod.id_number(r.id) or 0 for r in tracker_mod.parse_tracker(home.tracker_file).rows),
+                         default=0)
+    if not home.is_vault and home.tracker_file.is_file():
+        trep = tracker_mod.parse_tracker(home.tracker_file)
+        if trep.errors:
+            print("error: the legacy tracker has errors (run `career check`); refusing to add until it is "
+                  "fixed or migrated", file=sys.stderr)
+            return 1
+    if legacy_max and tracker_ops.counter_floor(vault) < legacy_max:
+        # the legacy tracker still holds the real ids (J-001...): a first job note would collide
+        print(f"error: {home.tracker_file} is a legacy tracker that has not been migrated into "
+              f"{vault}; run `career migrate --from <workspace> --to <vault> --write` first "
+              "(or point --home at the vault)", file=sys.stderr)
+        return 1
     try:
         new_id, warnings = tracker_ops.add_job(
             vault, _locks_dir(home, vault), company=args.company, role=args.role, comp=args.comp,
@@ -174,6 +212,18 @@ def cmd_outcome(args) -> int:
     return 0
 
 
+def cmd_next_id(args) -> int:
+    """Print the id the next `add` will try (read-only; same rule as the allocator)."""
+    home = get_home(args)
+    vault = resolve_vault(args, load_config(home), home=home)
+    try:
+        print(tracker_ops.next_id(vault, _locks_dir(home, vault)))
+    except tracker_ops.OpsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_check(args) -> int:
     home = get_home(args)
     cfg = load_config(home)
@@ -183,7 +233,7 @@ def cmd_check(args) -> int:
     stale = False
     if home.is_vault:
         print(f"state dir: {home.state_dir}")
-        vault = home.root
+        vault = resolve_vault(args, cfg, home=home)
     else:
         rep = tracker_mod.parse_tracker(home.tracker_file)
         print(rep.summary())
@@ -196,18 +246,42 @@ def cmd_check(args) -> int:
     s = parse_settings(vault / "Career Settings.md")
     print(f"settings: ok (dream={len(s.dream_companies)}, never={len(s.never_work_for)}, "
           f"overrides={len(s.tier_overrides)})")
+    broken = False
     if (vault / "Jobs").is_dir():
-        # generated notes are stamped with a hash of Jobs/; a hand edit makes them stale
+        idx = jobnote_mod.build_index(vault / "Jobs")
+        problems = idx.errors + idx.problems + [
+            f"duplicate id {k}: {', '.join(p.name for p in v)}" for k, v in idx.duplicate_ids.items()]
+        for pr in problems:
+            print(f"[ERROR] job note: {pr}")
+        print(f"jobs: {len(idx.notes)} note(s), {len(problems)} problem(s)")
+        broken = bool(problems)
+        groups: dict = {}
+        for n in idx.notes:
+            groups.setdefault(n.dedupe_key(), []).append(n.id)
+        for ids in sorted(g for g in groups.values() if len(g) > 1):
+            print(f"[warning] duplicate postings (same company, role and url): {', '.join(ids)}")
+        # generated notes are stamped with a hash of Jobs/ + Career Settings.md; an edit makes them stale
         if not (vault / "Career Dashboard.md").exists():
             print("vault-mirror: not generated yet (run sync-vault)")
         else:
-            stale = vs.staleness(vault, vs.jobs_hash(vault / "Jobs"))
+            stale = vs.staleness(vault, vs.jobs_hash(vault / "Jobs", vault / "Career Settings.md"))
             print(f"vault-mirror: {'STALE (run sync-vault)' if stale else 'fresh'}")
+        led = vs.Ledger(home.state_dir / ".vault-sync.json", vault)
+        for rel, digest in sorted(led.section.get("files", {}).items()):
+            f = vault / rel
+            if f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+                print(f"SKIP {rel}: hand-edited since last sync (sync-vault will not overwrite it)")
+            elif not f.exists() and rel not in vs.RETIRED:
+                print(f"MISSING {rel}: generated earlier, now absent (run sync-vault)")
+                stale = True
     else:
         print("vault-mirror: no Jobs/ folder yet (add a job, or run migrate)")
     for stray in paths.find_conflict_copies(vault, vs.is_conflict_copy):
-        print(f"conflict-copy suspicious: {stray.relative_to(vault).as_posix()}")
-    return 3 if stale else 0
+        rel = stray.relative_to(vault)
+        if rel.parts[0] == "Jobs" and re.match(r"J-\d+ ", rel.name):
+            continue      # same filter as sync-vault: a hyphenated role name is not a conflict copy
+        print(f"conflict-copy suspicious: {rel.as_posix()}")
+    return 1 if broken else (3 if stale else 0)
 
 
 def cmd_sync_vault(args) -> int:
@@ -261,11 +335,14 @@ def cmd_check_jd(args) -> int:
     from engine import posting_hygiene as ph
 
     ws = get_home(args)
+    if args.jid is not None and not schema_mod.ID_RE.match(args.jid):
+        print(f"error: --jid must look like J-042, not {args.jid!r}", file=sys.stderr)
+        return 2
     try:
         if args.file:
             f = Path(args.file)
             if not f.exists():
-                raise SystemExit(f"file not found: {f}")
+                raise ph.Unverified(f"file not found: {f}")
             data = f.read_bytes()
             sha = __import__("hashlib").sha256(data).hexdigest()
             if f.suffix.lower() == ".pdf":
@@ -279,8 +356,11 @@ def cmd_check_jd(args) -> int:
             kind, url, data = ph.fetch_posting(args.url)
             sha = __import__("hashlib").sha256(data).hexdigest()
             rep = ph.scan_html(data.decode("utf-8", "replace"), board=kind, source=url)
-    except ph.Unverified as exc:
+    except (ph.Unverified, OSError) as exc:
         print(f"UNVERIFIED: {exc}", file=sys.stderr)
+        if args.json:
+            import json
+            print(json.dumps({"verdict": "unverified", "error": str(exc)}))
         return 1
 
     if args.json:
@@ -307,7 +387,7 @@ def cmd_check_jd(args) -> int:
     if args.write:
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
         (ev / ".").mkdir(parents=True, exist_ok=True)
-        (ev / "raw.html" if args.file and not str(f).lower().endswith(".pdf") else ev / "raw.html"
+        (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
          ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
         (ev / "visible.txt").write_text(rep.visible_text + "\n", encoding="utf-8", newline="\n")
         (ev / "hidden.txt").write_text(rep.hidden_text + "\n", encoding="utf-8", newline="\n")
@@ -325,8 +405,9 @@ def cmd_check_jd(args) -> int:
         with cp.open("a", encoding="utf-8", newline="\n") as fh:
             for q in phrases:
                 fh.write(f"# {args.jid or rep.sha256[:12]} sha256:{rep.sha256[:12]}\n{q}\n")
-        print(f"evidence: {ev}")
-        backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
+        print(f"evidence: {ev}", file=sys.stderr if args.json else sys.stdout)
+        with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+            backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
 
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
@@ -347,11 +428,16 @@ def cmd_migrate(args) -> int:
         print(migrate_mod.format_plan(plan, args.write))
         if not args.write:
             return 0
-        if plan.tracker_errors:
-            print("refusing to write: fix the tracker errors above first", file=sys.stderr)
+        if plan.blockers:
+            print("refusing to write: fix the [ERROR] lines above first (nothing was written)", file=sys.stderr)
             return 2
         stamp = migrate_mod.apply_plan(plan)
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
+        if stamp:
+            if sd.resolve() != paths.default_state_dir().resolve():
+                print(f"note: export CAREER_STATE_DIR={sd} for every later command (this is not the default state dir)")
+            if not (Path(args.to) / "Career Settings.md").is_file():
+                print("note: copy your Career Settings.md into the vault; add/check/sync-vault refuse to run without it")
         if stamp:
             backup_mod.auto_commit(Path(args.to), f"career: migrate {stamp}")
         return 0
@@ -383,6 +469,11 @@ def cmd_backup(args) -> int:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):    # a redirected Windows console (cp1252) must not crash on a name
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(prog="career.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -433,6 +524,12 @@ def main(argv=None) -> int:
     p.add_argument("--no-sync", action="store_true", help="accepted, does nothing")
     p.set_defaults(func=cmd_add)
 
+    p = sub.add_parser("next-id", help="print the J-### the next `add` will use (read-only)")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.set_defaults(func=cmd_next_id)
+
     p = sub.add_parser("status", help="move a posting through the pipeline")
     p.add_argument("jid")
     p.add_argument("state", choices=sorted(tracker_mod.STATUS_ENUM))
@@ -458,7 +555,7 @@ def main(argv=None) -> int:
     p.add_argument("--jid", help="tracker id for the evidence folder name")
     p.add_argument("--board", help="force board kind: greenhouse|ashby|lever")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/jd-evidence/")
+    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/vaults/<vault id>/jd-evidence/<jid>/")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.set_defaults(func=cmd_check_jd)

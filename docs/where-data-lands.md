@@ -3,7 +3,8 @@
 One source of truth per data type. "Vault" = your private Career folder, which is also its
 own private git repo. "Repo" = this shareable repository. "State dir" = machine-local
 folder outside the vault (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else
-`~/.local/state/career-hub`).
+`$XDG_STATE_HOME/career-hub`, else `~/.local/state/career-hub`; the engine refuses a state dir
+inside the vault, links included).
 
 | Data type | Canonical home | Mirror / consumer | Leaves the machine? |
 |---|---|---|---|
@@ -16,7 +17,7 @@ folder outside the vault (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`,
 | Preferences (tiers, never-work-for) | vault `Career Settings.md` | engine (read-only, fail-closed) | vault git remote |
 | Hub / workflow notes | vault (seeded once from `templates/vault/`) | none | vault git remote |
 | Canary phrases, schema/id hint, non-sensitive config | vault `.career/` | engine | vault git remote |
-| Dashboard, Ingest Log, `Reports/*.svg` | vault (generated, hash-stamped) | you (the phone reads the SVGs) | vault git remote |
+| Dashboard, Ingest Log, `Reports/*.svg` | vault (generated; the notes carry a hash footer, the SVGs are tracked by the sync ledger) | you (the phone reads the SVGs) | vault git remote |
 | Comp floor, exclude keywords | state dir `career.toml` | engine | **never** |
 | Offers / negotiation notes | local folder outside the vault | you | **never** |
 | Ingest ledger, board state, sync ledger, JD evidence, locks | state dir | ingest agent, engine | **never** (rebuildable) |

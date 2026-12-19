@@ -46,7 +46,7 @@ EXITS = {
     "declined":     ("Offer declined", "↩ ", C_DECLINED, "", 1),
     "not-selected": ("Not selected", "✕ ", C_NOT_SELECTED, "", 2),
     "withdrew":     ("Withdrew", "– ", C_WITHDREW, "you stepped out", 3),
-    "ghosted":      ("Ghosted", "", C_GHOSTED, "no response", 4),
+    "ghosted":      ("Ghosted", "", C_GHOSTED, "no further reply", 4),
     "closed":       ("Closed", "", C_CLOSED, "no outcome recorded", 5),
     "active":       ("In flight", "", C_ACTIVE, "", 6),
 }
@@ -54,8 +54,10 @@ EXITS = {
 
 # ------------------------------------------------------------------ aggregation
 def effective_reached(row) -> int:
-    """Furthest stage rank: `reached`, raised to `status` when that is further along."""
-    return max(RANK.get(row.reached, -1), RANK.get(row.status, -1), 0)
+    """Furthest stage rank: `reached`, raised to `status` (or to applied when an applied date is recorded)."""
+    return max(RANK.get(row.reached, -1), RANK.get(row.status, -1),
+               R_APPLIED if (row.applied or "").strip() else -1,
+               R_OFFER if row.outcome in ("accepted", "declined") else -1, 0)
 
 
 def exit_kind(row) -> str:
@@ -186,7 +188,7 @@ def build_nodes(rows) -> list[Node]:
             if kind == "active" and stop == 3:
                 label = "Open offer"
             if kind == "not-selected":
-                sub = {0: "before applying", 1: "at screen stage", 2: "after interview", 3: "offer rescinded"}[stop]
+                sub = {0: "before applying", 1: "before interview", 2: "after interview", 3: "offer rescinded"}[stop]
             add(Node(f"x{stop}-{kind}", col, label, n, colour, sym, sub, hatch=(kind == "active")), parent)
 
     n_not_applied = counts.get((0, "not-applied"), 0)

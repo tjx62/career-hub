@@ -25,7 +25,8 @@ from pathlib import Path
 TEMPLATE_GITIGNORE = Path(__file__).resolve().parent.parent / "templates" / "vault" / ".gitignore"
 # Backstop on top of .gitignore: a tracked file matching one of these aborts the backup.
 FORBIDDEN_GLOBS = ("career.toml", "*-state.json", ".vault-sync.json", "Private/*", "private/*",
-                   "Offers/*", "offers/*", "*/jd-evidence/*", "jd-evidence/*")
+                   "Offers/*", "offers/*", "*/jd-evidence/*", "jd-evidence/*", "ingest-log.md",
+                   "ingest-state.json", "ats-board-state.json")
 GIT_TIMEOUT = 120
 
 
@@ -68,12 +69,25 @@ def load_settings(vault: Path) -> dict:
     cfg = vault / ".career" / "config.toml"
     try:
         data = tomllib.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
-    except (OSError, ValueError):
-        data = {}
-    b = data.get("backup", {}) if isinstance(data.get("backup"), dict) else {}
-    return {"auto_commit": bool(b.get("auto_commit", True)),
-            "auto_push": bool(b.get("auto_push", False)),
-            "remote": b.get("remote") or None}
+    except (OSError, ValueError) as e:
+        # fail closed: a config we cannot read must not silently turn into defaults (a wrong remote)
+        raise BackupError(f"{cfg} is not readable TOML ({e.__class__.__name__}); fix it before backing up") from None
+    if "filters" in data:
+        raise BackupError(f"{cfg} has a [filters] table (comp floor / excludes are private); move it to the "
+                          "local config in the state dir before backing up")
+    if "backup" in data and not isinstance(data["backup"], dict):
+        raise BackupError("[backup] must be a single table")
+    b = data.get("backup", {})
+    if "remote" in b and not (isinstance(b["remote"], str) and b["remote"].strip()):
+        raise BackupError("[backup] remote must be the name of a git remote (non-empty text)")
+    out = {"auto_commit": b.get("auto_commit", True), "auto_push": b.get("auto_push", False),
+           "remote": b.get("remote") or None}
+    for k in ("auto_commit", "auto_push"):
+        if not isinstance(out[k], bool):    # "false" (a quoted string) is NOT false: refuse to guess
+            raise BackupError(f"[backup] {k} must be true or false (a TOML boolean), not {b.get(k)!r}")
+    if out["remote"] is not None and not isinstance(out["remote"], str):
+        raise BackupError("[backup] remote must be a remote name (text)")
+    return out
 
 
 def init_repo(vault: Path, write: bool = True) -> list[str]:
@@ -118,7 +132,9 @@ def _unfinished_op(vault: Path) -> str | None:
     return None
 
 
-FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "locks"}
+FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "evidence", "locks", "vaults", "out", "latex-out",
+                  ".obsidian", ".trash"}
+FORBIDDEN_SUFFIXES = (".pdf", ".docx")
 
 
 def _forbidden(path: str) -> bool:
@@ -126,7 +142,7 @@ def _forbidden(path: str) -> bool:
     parts = Path(path).parts
     if any(p.lower() in FORBIDDEN_DIRS for p in parts[:-1]):
         return True
-    if path.startswith(".career/migration/"):
+    if path.startswith(".career/migration/") or parts[-1].lower().endswith(FORBIDDEN_SUFFIXES):
         return True
     return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(parts[-1], g) for g in FORBIDDEN_GLOBS)
 
@@ -152,7 +168,11 @@ def _preflight(vault: Path) -> None:
     # what is tracked now AND everything already in history (it would be pushed)
     seen = _git(vault, "ls-files", "-z").stdout.split("\0")
     hist = _git(vault, "log", "--format=", "--name-only", "-z", "HEAD", check=False)
-    seen += hist.stdout.split("\0") if hist.returncode == 0 else []
+    if hist.returncode == 0:
+        seen += hist.stdout.split("\0")
+    elif _git(vault, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0:
+        # there IS history but it could not be listed: never treat that as "nothing to check"
+        raise BackupError(f"git could not list the history ({(hist.stderr or '').strip()[:120]}); refusing to back up")
     for f in sorted({f.strip("\n") for f in seen if f.strip("\n")}):
         if _forbidden(f):
             raise BackupError(f"'{f}' is in this repo's tracked files or history but must never "
@@ -164,14 +184,29 @@ def _remote(vault: Path, settings: dict) -> str | None:
     remotes = _git(vault, "remote").stdout.split()
     want = settings["remote"]
     if want:
-        return want if want in remotes else None
+        if want not in remotes:
+            # an explicitly named remote that does not exist must not turn into "no push, all fine"
+            raise BackupError(f"[backup] remote = {want!r} is not a remote of this repo "
+                              f"(have: {', '.join(remotes) or 'none'}); fix .career/config.toml")
+        return want
     return "origin" if "origin" in remotes else (remotes[0] if len(remotes) == 1 else None)
 
 
 def _commit(vault: Path, message: str, write: bool, res: Result) -> None:
     if not write:
-        pending = [l for l in _git(vault, "status", "--porcelain").stdout.splitlines() if l]
-        res.lines.append(f"{len(pending)} changed file(s) would be committed (dry-run)")
+        # every candidate path (not the folder git collapses them into), with the same privacy check
+        out = _git(vault, "status", "--porcelain", "-z", "--untracked-files=all").stdout
+        paths, entries = [], iter(out.split("\0"))
+        for e in entries:
+            if len(e) > 3:
+                paths.append(e[3:])
+                if e[0] in "RC":
+                    next(entries, None)      # rename/copy: the next record is the old name
+        bad = [p for p in paths if _forbidden(p)]
+        if bad:
+            raise BackupError(f"'{bad[0]}' is changed in the vault but must never be backed up")
+        res.lines.append(f"{len(paths)} changed file(s) would be committed (dry-run)")
+        res.lines += [f"  {p}" for p in paths]
         return
     _git(vault, "add", "-A")
     staged = _git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
@@ -211,9 +246,10 @@ def run_backup(vault: Path, write: bool = True, push: bool = True,
                message: str = "career: backup") -> Result:
     res = Result()
     _preflight(vault)
+    settings = load_settings(vault)      # a broken [backup] config stops us BEFORE anything is committed
     _commit(vault, message, write, res)
     if push:
-        _push(vault, load_settings(vault), write, res)
+        _push(vault, settings, write, res)
     return res
 
 

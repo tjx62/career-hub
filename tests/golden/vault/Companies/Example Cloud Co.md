@@ -1,5 +1,6 @@
 ---
 company: Example Cloud Co
+owner: user
 ---
 # Example Cloud Co
 

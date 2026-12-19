@@ -5,6 +5,7 @@
 - the verify gate and the CLI (init/compose/add/status) work end-to-end on copies.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,9 @@ class ComposeGeneralizationTests(unittest.TestCase):
         self.assertEqual(hits, [], "engine must stay person-agnostic")
 
 
+_STATE = tempfile.mkdtemp(prefix="career-test-state-")   # never the developer's real state dir
+
+
 class CliTests(unittest.TestCase):
     _ws = None
 
@@ -73,7 +77,8 @@ class CliTests(unittest.TestCase):
         argv = [sys.executable, str(REPO / "career.py"), *argv]
         if ws:
             argv += ["--workspace", str(ws)]
-        return subprocess.run(argv, capture_output=True, text=True)
+        return subprocess.run(argv, capture_output=True, text=True,
+                              env={**os.environ, "CAREER_STATE_DIR": _STATE})
 
     @classmethod
     def setUpClass(cls):
@@ -103,6 +108,8 @@ class CliTests(unittest.TestCase):
     def _vault(self, settings_text=None):
         v = Path(tempfile.mkdtemp(dir=self._tmp.name)) / "vault"
         v.mkdir()
+        (v / ".career").mkdir()
+        (v / ".career" / "schema.json").write_text('{"schema": 1, "next_id": 25}\n', encoding="utf-8")
         (v / "Career Settings.md").write_text(
             settings_text or "```yaml\ndream_companies: []\nnever_work_for: []\ntier_overrides: {}\n```",
             encoding="utf-8")
@@ -118,12 +125,12 @@ class CliTests(unittest.TestCase):
         v = self._vault()
         r = self._add(v)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("added J-001", r.stdout)
-        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        self.assertIn("added J-025", r.stdout)
+        note = next((v / "Jobs").glob("J-025 *.md")).read_text(encoding="utf-8")
         self.assertIn("status: matrix", note)
         self.assertIn("reached: found", note)
         r_b = self._add(v, "Other Co", "https://gh.example.com/other/1")
-        self.assertIn("added J-002", r_b.stdout)
+        self.assertIn("added J-026", r_b.stdout)
         r2 = self._add(v)  # same company/role/url again -> dedupe rejection
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("dedupe", r2.stderr + r2.stdout)
@@ -142,7 +149,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("never_work_for", r.stderr)
         r2 = self._add(v, "Broken Table Co", url, "$150-190K", "--force")  # --force goes through
         self.assertEqual(r2.returncode, 0, r2.stderr)
-        self.assertIn("added J-001", r2.stdout)
+        self.assertIn("added J-025", r2.stdout)
 
     def test_add_requires_a_vault(self):
         r = self.cli("add", "--company", "X", "--role", "Y", "--comp", "$1K", "--lane", "a",
@@ -153,12 +160,12 @@ class CliTests(unittest.TestCase):
     def test_status_validates_enum_and_stamps_date(self):
         v = self._vault()
         self._add(v)
-        r = self.cli("status", "J-001", "user-decide", "--vault", str(v), ws=self.ws)
+        r = self.cli("status", "J-025", "user-decide", "--vault", str(v), ws=self.ws)
         self.assertNotEqual(r.returncode, 0)  # argparse choices reject it
-        r2 = self.cli("status", "J-001", "applied", "--vault", str(v), "--no-sync", ws=self.ws)
+        r2 = self.cli("status", "J-025", "applied", "--vault", str(v), "--no-sync", ws=self.ws)
         self.assertEqual(r2.returncode, 0, r2.stderr)
-        self.assertIn("J-001: matrix -> applied", r2.stdout)
-        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        self.assertIn("J-025: matrix -> applied", r2.stdout)
+        note = next((v / "Jobs").glob("J-025 *.md")).read_text(encoding="utf-8")
         self.assertIn("status: applied", note)
         self.assertIn("reached: applied", note)
         self.assertRegex(note, r"applied: \d{4}-\d{2}-\d{2}")
@@ -172,13 +179,13 @@ class CliTests(unittest.TestCase):
     def test_outcome_command_closes_and_validates(self):
         v = self._vault()
         self._add(v)
-        self.cli("status", "J-001", "interview", "--vault", str(v), ws=self.ws)
-        bad = self.cli("outcome", "J-001", "bogus", "--vault", str(v), ws=self.ws)
+        self.cli("status", "J-025", "interview", "--vault", str(v), ws=self.ws)
+        bad = self.cli("outcome", "J-025", "bogus", "--vault", str(v), ws=self.ws)
         self.assertNotEqual(bad.returncode, 0)
-        r = self.cli("outcome", "J-001", "ghosted", "--vault", str(v), ws=self.ws)
+        r = self.cli("outcome", "J-025", "ghosted", "--vault", str(v), ws=self.ws)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("status interview -> closed", r.stdout)
-        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        note = next((v / "Jobs").glob("J-025 *.md")).read_text(encoding="utf-8")
         self.assertIn("outcome: ghosted", note)
         self.assertIn("status: closed", note)
         self.assertIn("reached: interview", note)
