@@ -24,6 +24,9 @@ offers/
 *-state.json
 .vault-sync.json
 jd-evidence/
+evidence/
+vaults/
+ingest-log.md
 locks/
 # rebuildable build output (the Reports/*.svg charts ARE kept: the dashboard embeds them)
 **/out/

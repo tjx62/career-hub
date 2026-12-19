@@ -8,6 +8,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from engine import jobnote, schema, tracker_ops as ops  # noqa: E402
+from engine.settings import Settings  # noqa: E402
 
 
 class JobOpsTests(unittest.TestCase):
@@ -21,7 +22,8 @@ class JobOpsTests(unittest.TestCase):
     def add(self, status="matrix", n=1, **kw):
         return ops.add_job(self.vault, self.locks, f"Example Co {n}", "Engineer", "$150-200K",
                            "platform", f"https://boards.example.com/c{n}/1", status=status,
-                           on_date=kw.pop("on_date", "2026-01-05"), **kw)[0]
+                           on_date=kw.pop("on_date", "2026-01-05"),
+                           settings=kw.pop("settings", Settings()), **kw)[0]
 
     def note(self, jid):
         return jobnote.build_index(self.vault / "Jobs").by_id(jid)
@@ -87,6 +89,7 @@ class JobOpsTests(unittest.TestCase):
         jid = self.add()
         with self.assertRaises(ops.OpsError):
             ops.set_outcome(self.vault, jid, "bogus")
+        ops.set_status(self.vault, jid, "offer", "2026-01-20")
         ops.set_outcome(self.vault, jid, "declined", "2026-02-01")
         ops.set_outcome(self.vault, jid, None, "2026-02-02")
         f = self.note(jid).fields
@@ -120,7 +123,8 @@ class JobOpsTests(unittest.TestCase):
 
     def test_add_refuses_invalid_fields_without_burning_an_id(self):
         with self.assertRaises(ops.OpsError):
-            ops.add_job(self.vault, self.locks, "  ", "Engineer", "$1K", "x", "https://b.example.com/1")
+            ops.add_job(self.vault, self.locks, "  ", "Engineer", "$1K", "x", "https://b.example.com/1",
+                        settings=Settings())
         self.assertEqual(self.add(), "J-001")
 
     def test_status_refuses_note_failing_schema(self):
@@ -137,7 +141,8 @@ class JobOpsTests(unittest.TestCase):
     def test_similar_posting_warns(self):
         self.add()
         _, w = ops.add_job(self.vault, self.locks, "Example Co 1", "Engineer", "$150K",
-                           "platform", "https://boards.example.com/other/9")
+                           "platform", "https://boards.example.com/other/9",
+                           settings=Settings())
         self.assertTrue(any("same company and role" in x for x in w))
 
 

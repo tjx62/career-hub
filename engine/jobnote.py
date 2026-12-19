@@ -17,10 +17,12 @@ of ``  - item`` lines under a bare ``key:``. Dates stay strings (YYYY-MM-DD).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -410,6 +412,10 @@ def atomic_write(path, data: bytes, expect: bytes | None = None) -> None:
             os.fsync(f.fileno())
         if expect is not None and p.read_bytes() != expect:
             raise ConflictError(f"{p.name}: changed on disk while being written")
+        try:   # a private note stays private: replacing must not widen its permissions
+            os.chmod(tmp, os.stat(p).st_mode & 0o777)
+        except OSError:
+            pass
         os.replace(tmp, p)
     except BaseException:
         try:
@@ -428,16 +434,54 @@ def _path_lock(p: Path) -> threading.Lock:
         return _PATH_LOCKS.setdefault(str(p.resolve()), threading.Lock())
 
 
+LOCK_STALE_SECONDS = 60.0
+LOCK_WAIT_SECONDS = 15.0
+
+
+@contextlib.contextmanager
+def _process_lock(p: Path):
+    """Cross-PROCESS writer lock for one note: an exclusive-create dotfile beside it
+    (``.<name>.lock``, never matched by the vault's backup allowlist). A lock older than
+    LOCK_STALE_SECONDS is taken to belong to a crashed writer and broken. Cooperating writers
+    (CLI runs, Hermes) queue here; an external editor is still caught by the revision check."""
+    lock = p.with_name(f".{p.name}.lock")
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
+                    lock.unlink()
+                    continue
+            except OSError:
+                continue
+            if time.monotonic() > deadline:
+                raise ConflictError(f"{p.name}: another process is writing it (lock {lock.name}); try again")
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
 def update_note(path, updates: dict | Callable[[Note], dict], expected_rev: str | None = None) -> Note:
     """Change front-matter keys of an existing note, atomically.
 
     ``expected_rev``: the revision the caller read; if the file differs, raise
     ConflictError at once. Without it, read-modify-write is re-applied once if
     the file changes under us between read and replace, then refused.
-    Residual window: another *process* changing the file between the final
-    re-check and os.replace (microseconds) is not detectable without OS locks."""
+    Writers of this engine (threads and processes) queue on a per-note lock; an editor that
+    does not take it (Obsidian, a sync tool) is caught by the revision check, except for the
+    microseconds between that final re-check and os.replace."""
     p = Path(path)
-    with _path_lock(p):  # in-process writers queue; other processes rely on the revision check
+    with _path_lock(p), _process_lock(p):
         return _update_locked(p, updates, expected_rev)
 
 
@@ -514,6 +558,9 @@ def note_filename(job_id: str, company: str, role: str, limit: int = 80) -> str:
     room = limit - len(".md")
     if len(stem) > room:
         stem = stem[:room].rstrip(" .-")
+    # file-system limit is in bytes (255 per name, with room for ".tmp-<pid>-<hex>")
+    while len(stem.encode("utf-8")) > 150:
+        stem = stem[:-1].rstrip(" .-")
     return stem + ".md"
 
 
@@ -558,6 +605,10 @@ def build_index(jobs_dir, strict: bool = False) -> Index:
         idx.notes.append(n)
         for pr in schema.validate(n.fields):
             idx.problems.append(f"{p.name}: {pr}")
+        nid = n.fields.get("id")
+        if nid and not (p.name.startswith(f"{nid} ") or p.name == f"{nid}.md"):
+            idx.problems.append(f"{p.name}: file name does not start with its id {nid!r} "
+                                "(rename the file or fix `id`)")
     seen: dict[str, list[Path]] = {}
     for n in idx.notes:
         if n.id:
@@ -568,14 +619,31 @@ def build_index(jobs_dir, strict: bool = False) -> Index:
 
 # ---------------------------------------------------------------- id allocation
 
-def allocate_id(index: Index, locks_dir) -> str:
-    """Next J-### = max(index)+1, claimed with an exclusive-create lock file.
+def _lock_high_water(ld: Path) -> int:
+    best = 0
+    for f in ld.glob("J-*"):
+        n = schema.id_number(f.name)
+        if n:
+            best = max(best, n)
+    return best
+
+
+def next_number(index: Index, locks_dir, floor: int = 0) -> int:
+    """The number `allocate_id` would try first (read-only): above every note, every id this
+    machine ever claimed (the lock files outlive deleted/archived notes) and ``floor``
+    (e.g. the migrated counter), so an id is never handed out twice."""
+    ld = Path(locks_dir)
+    return max(index.max_number(), _lock_high_water(ld) if ld.is_dir() else 0, floor) + 1
+
+
+def allocate_id(index: Index, locks_dir, floor: int = 0) -> str:
+    """Next J-### = max(notes, claimed ids, floor)+1, claimed with an exclusive-create lock file.
 
     The lock blocks two local writers; two machines can still collide offline
     (``check`` reports duplicate ids)."""
     ld = Path(locks_dir)
     ld.mkdir(parents=True, exist_ok=True)
-    n = index.max_number() + 1
+    n = next_number(index, ld, floor)
     while True:
         jid = schema.format_id(n)
         try:

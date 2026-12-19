@@ -68,9 +68,15 @@ class Home:
     @property
     def state_dir(self) -> Path:
         """Local-only machine state (ingest/board state, ledger, evidence, locks)."""
-        if self._state_dir is not None:
-            return self._state_dir
-        return default_state_dir() if self.is_vault else self.root / "jobs"
+        if not self.is_vault:
+            return self._state_dir if self._state_dir is not None else self.root / "jobs"
+        sd = self._state_dir if self._state_dir is not None else default_state_dir()
+        # floor, offers, evidence and agent state must never land in the vault (its git history)
+        rs, rv = Path(os.path.abspath(sd)), Path(os.path.abspath(self.root))
+        if rs == rv or rv in rs.parents:
+            raise SystemExit(f"the state dir {sd} is inside the vault {self.root}; set "
+                             "CAREER_STATE_DIR to a folder outside the vault (private data stays local)")
+        return sd
 
     @property
     def resume_dir(self) -> Path:

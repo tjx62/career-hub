@@ -25,7 +25,8 @@ from pathlib import Path
 TEMPLATE_GITIGNORE = Path(__file__).resolve().parent.parent / "templates" / "vault" / ".gitignore"
 # Backstop on top of .gitignore: a tracked file matching one of these aborts the backup.
 FORBIDDEN_GLOBS = ("career.toml", "*-state.json", ".vault-sync.json", "Private/*", "private/*",
-                   "Offers/*", "offers/*", "*/jd-evidence/*", "jd-evidence/*")
+                   "Offers/*", "offers/*", "*/jd-evidence/*", "jd-evidence/*", "ingest-log.md",
+                   "ingest-state.json", "ats-board-state.json")
 GIT_TIMEOUT = 120
 
 
@@ -66,14 +67,20 @@ def is_repo_root(vault: Path) -> bool:
 def load_settings(vault: Path) -> dict:
     import tomllib
     cfg = vault / ".career" / "config.toml"
+    off = {"auto_commit": False, "auto_push": False, "remote": None}
     try:
         data = tomllib.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
     except (OSError, ValueError):
-        data = {}
+        return off     # unreadable config: fail closed, never commit or push automatically
     b = data.get("backup", {}) if isinstance(data.get("backup"), dict) else {}
-    return {"auto_commit": bool(b.get("auto_commit", True)),
-            "auto_push": bool(b.get("auto_push", False)),
-            "remote": b.get("remote") or None}
+    out = {"auto_commit": b.get("auto_commit", True), "auto_push": b.get("auto_push", False),
+           "remote": b.get("remote") or None}
+    for k in ("auto_commit", "auto_push"):
+        if not isinstance(out[k], bool):    # "false" (a quoted string) is NOT false: refuse to guess
+            return off
+    if out["remote"] is not None and not isinstance(out["remote"], str):
+        return off
+    return out
 
 
 def init_repo(vault: Path, write: bool = True) -> list[str]:
@@ -118,7 +125,7 @@ def _unfinished_op(vault: Path) -> str | None:
     return None
 
 
-FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "locks"}
+FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "evidence", "locks", "vaults"}
 
 
 def _forbidden(path: str) -> bool:
@@ -164,14 +171,24 @@ def _remote(vault: Path, settings: dict) -> str | None:
     remotes = _git(vault, "remote").stdout.split()
     want = settings["remote"]
     if want:
-        return want if want in remotes else None
+        if want not in remotes:
+            # an explicitly named remote that does not exist must not turn into "no push, all fine"
+            raise BackupError(f"[backup] remote = {want!r} is not a remote of this repo "
+                              f"(have: {', '.join(remotes) or 'none'}); fix .career/config.toml")
+        return want
     return "origin" if "origin" in remotes else (remotes[0] if len(remotes) == 1 else None)
 
 
 def _commit(vault: Path, message: str, write: bool, res: Result) -> None:
     if not write:
-        pending = [l for l in _git(vault, "status", "--porcelain").stdout.splitlines() if l]
-        res.lines.append(f"{len(pending)} changed file(s) would be committed (dry-run)")
+        # every candidate path (not the folder git collapses them into), with the same privacy check
+        out = _git(vault, "status", "--porcelain", "-z", "--untracked-files=all").stdout
+        paths = [e[3:] for e in out.split("\0") if len(e) > 3]
+        bad = [p for p in paths if _forbidden(p)]
+        if bad:
+            raise BackupError(f"'{bad[0]}' is changed in the vault but must never be backed up")
+        res.lines.append(f"{len(paths)} changed file(s) would be committed (dry-run)")
+        res.lines += [f"  {p}" for p in paths]
         return
     _git(vault, "add", "-A")
     staged = _git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0")

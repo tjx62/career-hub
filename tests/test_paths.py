@@ -174,12 +174,13 @@ class VaultCliTests(unittest.TestCase):
                 "```yaml\ndream_companies: []\nnever_work_for: []\ntier_overrides: {}\n```",
                 encoding="utf-8")
             (v / "Jobs").mkdir()
-            (v / "Jobs" / "J-001 A - HOST-NAME1.md").write_text("x")
+            (v / "Companies").mkdir()
+            (v / "Companies" / "Acme - HOST-NAME1.md").write_text("x")
             env = {**os.environ, "CAREER_STATE_DIR": str(Path(td) / "st")}
             r = subprocess.run([sys.executable, str(REPO / "career.py"), "check", "--home", str(v)],
                                capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("conflict-copy suspicious: Jobs/J-001 A - HOST-NAME1.md", r.stdout)
+            self.assertIn("conflict-copy suspicious: Companies/Acme - HOST-NAME1.md", r.stdout)
             r = subprocess.run([sys.executable, str(REPO / "career.py"), "compose", "cloud",
                                 "--home", str(v)], capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)

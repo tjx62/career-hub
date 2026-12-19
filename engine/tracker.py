@@ -30,7 +30,7 @@ STATUS_ENUM = ["matrix", "tailored", "applied", "screen", "interview",
 URL_RE = re.compile(r"https?://\S+")
 LINKEDIN_ID_RES = [re.compile(r"LinkedIn\s+(?:posting\s+|id\s+|saved\s+(?:job\s+)?|job\s+)?#?\s*(\d{6,})", re.I),
                    re.compile(r"/jobs/view/(\d{6,})")]
-ID_RE = re.compile(r"^J-\d{3}$")
+ID_RE = re.compile(r"^J-\d{3,}$")   # width grows past J-999, like the job-note allocator
 
 # finding severities
 ERROR = "error"
@@ -80,8 +80,11 @@ class Row:
 
 
 def normalize(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s).casefold()
-    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    """Dedupe form: accents dropped, case folded, punctuation collapsed. Non-Latin letters and
+    digits are kept (a name with no ASCII must never normalize to the empty string)."""
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).casefold()
+    s = re.sub(r"[\W_]+", " ", s).strip()
     return re.sub(r"\s+", " ", s)
 
 
@@ -138,6 +141,11 @@ def parse_tracker(path: Path) -> Report:
     if header_idx is None:
         rep.error("E-HEADER", "no tracker table header row found")
         return rep
+    head = _split_row(lines[header_idx - 1]) or []
+    if [h.strip().lower() for h in head[:len(COLUMNS)]] != [c.lower() for c in COLUMNS]:
+        # cells are read by position: a reordered or renamed header would silently swap fields
+        rep.error("E-HEADER", f"header columns {head} do not match the expected {COLUMNS}")
+        return rep
 
     # walk the contiguous block after the header (+ its |---| separator)
     i = header_idx + 1
@@ -173,6 +181,12 @@ def parse_tracker(path: Path) -> Report:
                 rep.warn("W-SECTION", f"table block interrupted by prose/heading at line {i}: {s[:50]!r}")
             break
         i += 1
+    # anything below the end of the table that still looks like a job row is a stranded row
+    # (a malformed line mid-table, e.g. a missing leading pipe, must not silently drop the rest)
+    for j in range(i, len(lines) + 1):
+        if j <= len(lines) and re.match(r"^\s*\|?\s*J-\d+\s*\|", lines[j - 1]):
+            rep.error("E-STRANDED", f"line {j} looks like a job row but is outside the table "
+                      f"(table ended at line {i}): {lines[j - 1].strip()[:60]!r}")
 
     # per-row validation
     ids: dict[str, int] = {}

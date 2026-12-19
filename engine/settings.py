@@ -17,6 +17,7 @@ Unknown keys, wrong types, duplicate keys, unknown tier values and non-fenced YA
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,7 +69,12 @@ class Settings:
 
 
 def _same_company(a: str, b: str) -> bool:
-    norm = lambda s: re.sub(r"[^a-z0-9]+", "", s.casefold())
+    """Same employer, ignoring case, accents and punctuation. Non-Latin names compare as
+    themselves (a name with no ASCII letters must still be excludable: fail closed)."""
+    def norm(s: str) -> str:
+        s = unicodedata.normalize("NFKD", s)
+        s = "".join(ch for ch in s if not unicodedata.combining(ch))
+        return re.sub(r"[\W_]+", "", s.casefold())
     return bool(norm(a)) and norm(a) == norm(b)
 
 
@@ -161,8 +167,9 @@ def _parse_fenced(yaml_text: str) -> dict:
 def _plain_scalar(s: str) -> str:
     s = s.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        s = s[1:-1]
-    return s
+        return s[1:-1]
+    # an unquoted scalar ends at a YAML comment (" #"): "- Acme # no consulting" is Acme
+    return re.split(r"\s+#", s, maxsplit=1)[0].strip()
 
 
 def parse_settings_text(text: str) -> Settings:

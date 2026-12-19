@@ -1,6 +1,6 @@
 # career-hub workspace config — PRIVATE; keep this file out of any shared repo.
 
-# vault_dir = "<path to your Obsidian Career folder>"   # enables sync-vault auto-run
+# vault_dir = "<path to your Obsidian Career folder>"   # the vault `add`, `status`, `check` and `sync-vault` use
 
 [engine]
 max_pages = 2           # resume page limit for the pypdf gate

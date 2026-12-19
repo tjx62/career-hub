@@ -23,7 +23,7 @@ owner: user
 
 ## Adding a posting
 
-    python career.py add --company "Employer" --role "Title" --comp "$160-210K" \
+    python career.py add --company "Employer" --role "Title" --comp '$160-210K' \
         --lane security --url "https://boards.example.com/employer/req-1" --workspace <WS>
 
 - `add` allocates the next `J-###`, enforces the dedupe key and warns on below-floor comp

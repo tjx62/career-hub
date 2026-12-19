@@ -74,7 +74,7 @@ class TestDryRun(MigrateCase):
         self.assertIn("rows without a url : 1 (J-004)", out)
         self.assertIn("linkedin/", out)                      # unrecognised, listed
         self.assertIn("build.py (legacy script", out)
-        self.assertIn("backfill review rows: 8", out)   # no git history: rows with no dated hint need a found date
+        self.assertIn("backfill review rows: 9", out)   # no git history: every row without a labelled found date needs one
 
 
 class TestWrite(MigrateCase):

@@ -6,6 +6,7 @@ One note per job, ``Jobs/J-042 <Company> - <Role>.md``, with YAML front matter
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from engine.tracker import STATUS_ENUM  # the nine statuses, unchanged
 
@@ -40,6 +41,38 @@ _ENUMS = {
     "source": SOURCE_ENUM,
     "jd_flag": JD_FLAG_ENUM,
 }
+
+
+_COMP_RANGE_RE = re.compile(
+    r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?(?:\s*(?:[–—-]|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?)?", re.I)
+
+
+def comp_max_k(comp: str) -> float | None:
+    """Posted comp ceiling in $K from '$120K-$210K', '$120-210K', '$120,000 - $210,000'
+    ('TBD', 'not posted', hourly or tiny numbers -> None). The single parser everything shares."""
+    for m in _COMP_RANGE_RE.finditer(comp or ""):
+        lo_s, lo_k, hi_s, hi_k = m.group(1), m.group(2), m.group(3), m.group(4)
+        try:
+            lo = float(lo_s.replace(",", ""))
+            hi = float(hi_s.replace(",", "")) if hi_s else lo
+        except ValueError:
+            continue
+        k = bool(lo_k or hi_k)     # 'K' on either end of a range applies to both ($120-210K)
+        if k:
+            return hi
+        if hi >= 1000:             # plain dollars: $120,000
+            return hi / 1000.0
+    return None
+
+
+def valid_date(v) -> bool:
+    if not (isinstance(v, str) and DATE_RE.match(v)):
+        return False
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
 
 
 def id_number(job_id: str) -> int | None:
@@ -83,8 +116,8 @@ def validate(fields: dict) -> list[str]:
             out.append(f"{k} {v!r} not in {allowed}")
     for k in DATE_FIELDS:
         v = fields.get(k)
-        if v not in (None, "") and not (isinstance(v, str) and DATE_RE.match(v)):
-            out.append(f"{k} {v!r} is not YYYY-MM-DD")
+        if v not in (None, "") and not valid_date(v):
+            out.append(f"{k} {v!r} is not a real YYYY-MM-DD date")
     for k in LIST_FIELDS:
         v = fields.get(k)
         if v not in (None, "") and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):

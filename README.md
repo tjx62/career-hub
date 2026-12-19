@@ -80,7 +80,7 @@ auto-commit (set `[backup] auto_commit = false` in `.career/config.toml` to stop
 | Engine, templates, docs, example persona | **this repo** | no personal data, ever |
 
 Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architecture:
-**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)**
+**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)** · outside agents: **[docs/agent-contracts.md](docs/agent-contracts.md)**
 
 ## Safety rules (enforced, not aspirational)
 

@@ -103,6 +103,8 @@ class CliTests(unittest.TestCase):
     def _vault(self, settings_text=None):
         v = Path(tempfile.mkdtemp(dir=self._tmp.name)) / "vault"
         v.mkdir()
+        (v / ".career").mkdir()
+        (v / ".career" / "schema.json").write_text('{"schema": 1, "next_id": 1}\n', encoding="utf-8")
         (v / "Career Settings.md").write_text(
             settings_text or "```yaml\ndream_companies: []\nnever_work_for: []\ntier_overrides: {}\n```",
             encoding="utf-8")
