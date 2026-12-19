@@ -26,20 +26,18 @@ owner: user
     python career.py add --company "Employer" --role "Title" --comp '$160-210K' \
         --lane security --url "https://boards.example.com/employer/req-1" --workspace <WS>
 
-- `add` allocates the next `J-###`, enforces the dedupe key and warns on below-floor comp
-  or an excluded employer. *(arriving with Phase 2; until then rows are appended by hand
-  or by your agent, following the same key)*
+- `add` allocates the next `J-###`, enforces the dedupe key, refuses an excluded employer
+  (`--force` overrides) and warns on below-floor comp.
 
 ## Dedupe key (the rule the engine enforces)
 
 `normalized-company | normalized-title | ATS-URL`
 
-- Same employer+role across cities = **one row** (multi-site noted in the row).
-- Same req seen on a second aggregator = **one row**; the later discovery folds into the
-  existing row's notes ("also seen on X").
-- Duplicates found in a refresh are **merged, not appended**; `J-###` ids are never recycled.
-- If the same LinkedIn posting id shows up on two boards, the parser warns (`W-LINKEDIN`)
-  so you can fold them.
+- Same employer+role+URL = **one job note**: `add` refuses the second one (`dedupe: J-nnn already
+  covers ...`); fold the new sighting into that note's body or `sightings` yourself.
+- Same employer+role at a *different* URL is added with a warning; check it is not the same req.
+- `J-###` ids are never recycled (`career next-id` shows the next one).
+- The same LinkedIn posting id on two notes is not checked automatically: search the vault for it.
 
 ## Liveness check
 

@@ -122,8 +122,9 @@ class TestWrite(MigrateCase):
 
     def test_review_list(self):
         text = (self.vault / "Review - Backfill.md").read_text()
-        self.assertIn("[[J-002]]", text)
-        self.assertIn("[[J-003]]", text)
+        for jid in ("J-002", "J-003"):     # a link that resolves: the real file name, shown as the id
+            stem = next((self.vault / "Jobs").glob(f"{jid} *.md")).stem
+            self.assertIn(f"[[{stem}|{jid}]]", text)
         self.assertIn("found date unknown", text)
 
     def test_workspace_untouched(self):

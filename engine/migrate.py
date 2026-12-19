@@ -609,7 +609,9 @@ def render_review(plan: Plan, rows: list[Row]) -> str:
     for jid, why in plan.review:
         r = by_id.get(jid)
         label = f"{r.company} - {r.role}" if r else ""
-        lines.append(f"- [ ] [[{jid}]] {label}: {why}")
+        # Obsidian resolves links by file name, not by `aliases`: link the real stem
+        stem = jobnote.note_filename(jid, r.company, r.role)[:-3] if r else jid
+        lines.append(f"- [ ] [[{stem}|{jid}]] {label}: {why}")
     return "\n".join(lines) + "\n"
 
 

@@ -495,6 +495,25 @@ class Sync(Tmp):
             self.assertNotIn("9999", out, s)
         self.assertEqual(vs.redact("https://x.example.com/home/page"), "https://x.example.com/home/page")
 
+    def test_M47_a_sync_that_only_changes_the_timestamp_rewrites_nothing(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        home = Home(v, "vault", self.tmp / "st")
+        vs.sync(vs.load_context(home, v), write=True)
+        before = (v / "Career Dashboard.md").read_bytes()
+        with mock.patch.object(vs, "now_local", return_value="2099-01-01T00:00:00+00:00"):
+            log = []
+            vs.sync(vs.load_context(home, v), write=True, log=log)
+        self.assertEqual((v / "Career Dashboard.md").read_bytes(), before)
+        self.assertTrue(any(l.startswith("OK   Career Dashboard.md") for l in log), log)
+
+    def test_M24_an_applied_date_counts_as_applied(self):
+        from engine import report
+        row = vs.Job(id="J-001", company="a", role="b", status="closed", applied="2026-12-01",
+                     outcome="not-selected", reached="")
+        k = report.kpis([row])
+        self.assertEqual((k.applied, k.responded), (1, 1))
+
     def test_M26_pipe_in_a_company_note_name_never_becomes_a_link_target(self):
         j = vs.Job(id="J-001", company="A | B", role="r", stem="J-001 A | B - r")
         self.assertEqual(j.link, "J-001")

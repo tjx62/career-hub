@@ -386,7 +386,7 @@ class GoldenRenderTests(unittest.TestCase):
 
     def test_goldens(self):
         rendered = self._rendered()
-        if os.environ.get("UPDATE_GOLDENS"):
+        if os.environ.get("UPDATE_GOLDENS") == "1":
             for rel, text in rendered.items():
                 dest = GOLDEN / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)

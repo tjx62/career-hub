@@ -192,4 +192,11 @@ manually. Your data is outside this repo, so `git pull` never conflicts.
 
 `career migrate --from <old workspace> --to <new vault>` (dry-run by default; read its
 plan, then `--write`; `--undo <timestamp>` reverses a run) converts the old tracker table
-into job notes and copies resume files; it never modifies the old workspace.
+into job notes and copies resume files; it never modifies the old workspace. It refuses
+(`--write` exits 2, nothing written) while any `[ERROR]` line is shown: a tracker row it cannot
+read, a stranded or mis-ordered table, an unreadable note already in the vault. After `--write`:
+copy your `Career Settings.md` into the new vault (migrate does not create it, and `add` /
+`check` / `sync-vault` refuse to run without it), and if you gave `--state-dir`, export
+`CAREER_STATE_DIR` to the same folder everywhere (cron jobs and agents too), or the floor, ledger,
+evidence and agent state will not be found. Sensitive-looking resume files (negotiation, offer,
+evidence...) are listed, not copied: move them to the state dir by hand.
