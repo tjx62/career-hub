@@ -185,13 +185,23 @@ class VaultCliTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue((v / "Resume" / "out" / "Alex_Example_Cloud_Security.md").exists())
 
-    def test_tracker_commands_refuse_vault_layout(self):
+    def test_job_commands_run_on_vault_layout(self):
+        import os
         with tempfile.TemporaryDirectory() as td:
             v = make_vault(Path(td) / "V")
-            r = subprocess.run([sys.executable, str(REPO / "career.py"), "status", "J-001",
-                                "applied", "--home", str(v)], capture_output=True, text=True)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("old-style workspace", r.stderr)
+            (v / "Career Settings.md").write_text(
+                "```yaml\ndream_companies: []\nnever_work_for: []\ntier_overrides: {}\n```",
+                encoding="utf-8")
+            env = dict(os.environ, CAREER_STATE_DIR=str(Path(td) / "state"))
+            run = lambda *a: subprocess.run([sys.executable, str(REPO / "career.py"), *a,
+                                             "--home", str(v)], capture_output=True, text=True, env=env)
+            r = run("add", "--company", "Example Co", "--role", "Engineer", "--comp", "$150K",
+                    "--lane", "platform", "--url", "https://boards.example.com/x/1")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(list((v / "Jobs").glob("J-001 *.md")))
+            self.assertEqual(run("status", "J-001", "applied").returncode, 0)
+            self.assertEqual(run("outcome", "J-001", "withdrew").returncode, 0)
+            self.assertTrue((Path(td) / "state" / "locks").exists())
 
 
 if __name__ == "__main__":
