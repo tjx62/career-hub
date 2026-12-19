@@ -6,6 +6,7 @@ One note per job, ``Jobs/J-042 <Company> - <Role>.md``, with YAML front matter
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from engine.tracker import STATUS_ENUM  # the nine statuses, unchanged
 
@@ -40,6 +41,49 @@ _ENUMS = {
     "source": SOURCE_ENUM,
     "jd_flag": JD_FLAG_ENUM,
 }
+
+
+_COMP_RANGE_RE = re.compile(
+    r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?(?:\s*(?:[–—-]|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?)?", re.I)
+
+
+def comp_max_k(comp: str) -> float | None:
+    """Posted comp ceiling in $K from '$120K-$210K', '$120-210K', '$120,000 - $210,000',
+    '$100K - $130,000' ('TBD', hourly, bonuses under $20K -> None). Each end is read on its own
+    ('K' on either end of a range applies to a bare number under 1000); the largest base wins."""
+    best = None
+    for m in _COMP_RANGE_RE.finditer(comp or ""):
+        lo_s, lo_k, hi_s, hi_k = m.group(1), m.group(2), m.group(3), m.group(4)
+        try:
+            ends = [(float(lo_s.replace(",", "")), bool(lo_k))]
+            if hi_s:
+                ends.append((float(hi_s.replace(",", "")), bool(hi_k)))
+        except ValueError:
+            continue
+        any_k = any(k for _, k in ends)
+        vals = []
+        for n, k in ends:
+            if k:
+                vals.append(n)                # an explicit K is already thousands ($1,100K)
+            elif n >= 1000:
+                vals.append(n / 1000.0)
+            elif any_k:
+                vals.append(n)
+        if vals:
+            v = max(vals)
+            if v >= 20 and (best is None or v > best):     # a $5K bonus is not a base range
+                best = v
+    return best
+
+
+def valid_date(v) -> bool:
+    if not (isinstance(v, str) and DATE_RE.match(v)):
+        return False
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
 
 
 def id_number(job_id: str) -> int | None:
@@ -83,8 +127,8 @@ def validate(fields: dict) -> list[str]:
             out.append(f"{k} {v!r} not in {allowed}")
     for k in DATE_FIELDS:
         v = fields.get(k)
-        if v not in (None, "") and not (isinstance(v, str) and DATE_RE.match(v)):
-            out.append(f"{k} {v!r} is not YYYY-MM-DD")
+        if v not in (None, "") and not valid_date(v):
+            out.append(f"{k} {v!r} is not a real YYYY-MM-DD date")
     for k in LIST_FIELDS:
         v = fields.get(k)
         if v not in (None, "") and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):

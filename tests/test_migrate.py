@@ -74,7 +74,7 @@ class TestDryRun(MigrateCase):
         self.assertIn("rows without a url : 1 (J-004)", out)
         self.assertIn("linkedin/", out)                      # unrecognised, listed
         self.assertIn("build.py (legacy script", out)
-        self.assertIn("backfill review rows: 8", out)   # no git history: rows with no dated hint need a found date
+        self.assertIn("backfill review rows: 9", out)   # no git history: every row without a labelled found date needs one
 
 
 class TestWrite(MigrateCase):
@@ -122,8 +122,9 @@ class TestWrite(MigrateCase):
 
     def test_review_list(self):
         text = (self.vault / "Review - Backfill.md").read_text()
-        self.assertIn("[[J-002]]", text)
-        self.assertIn("[[J-003]]", text)
+        for jid in ("J-002", "J-003"):     # a link that resolves: the real file name, shown as the id
+            stem = next((self.vault / "Jobs").glob(f"{jid} *.md")).stem
+            self.assertIn(f"[[{stem}|{jid}]]", text)
         self.assertIn("found date unknown", text)
 
     def test_workspace_untouched(self):

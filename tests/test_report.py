@@ -158,7 +158,7 @@ class SvgTests(unittest.TestCase):
     def test_golden_svgs(self):
         out = report.render_reports(fixture_rows(), TODAY)
         out["pipeline-card.md"] = report.render_card(fixture_rows(), TODAY) + "\n"
-        if os.environ.get("UPDATE_GOLDENS"):
+        if os.environ.get("UPDATE_GOLDENS") == "1":
             GOLDEN.mkdir(parents=True, exist_ok=True)
             for rel, text in out.items():
                 (GOLDEN / Path(rel).name).write_text(text, encoding="utf-8", newline="\n")
@@ -167,6 +167,119 @@ class SvgTests(unittest.TestCase):
                 self.assertEqual((GOLDEN / Path(rel).name).read_text("utf-8"), text)
         have = {p.name for p in GOLDEN.glob("*")}
         self.assertEqual(have, {Path(r).name for r in out})
+
+
+def crowded_rows() -> list[Job]:
+    """Every exit kind in every column, mostly tiny nodes next to a few big ones."""
+    rows: list[Job] = []
+    found = (TODAY - timedelta(days=5)).isoformat()
+    combos = [("found", "closed", ""), ("found", "closed", "withdrew"), ("found", "matrix", ""),
+              ("applied", "closed", "ghosted"), ("applied", "closed", "not-selected"),
+              ("applied", "closed", "withdrew"), ("applied", "closed", ""), ("applied", "applied", ""),
+              ("interview", "closed", "ghosted"), ("interview", "closed", "not-selected"),
+              ("interview", "closed", "withdrew"), ("interview", "closed", ""), ("interview", "interview", ""),
+              ("offer", "closed", "accepted"), ("offer", "closed", "declined"), ("offer", "closed", "not-selected"),
+              ("offer", "closed", "withdrew"), ("offer", "offer", "")]
+    for k, (reached, status, outcome) in enumerate(combos):
+        for _ in range(60 if k in (2, 7) else 1):
+            i = len(rows) + 1
+            rows.append(Job(id=f"C-{i:03d}", company=f"Crowd Co {i}", role="Engineer", status=status,
+                            reached=reached, outcome=outcome, found=found,
+                            applied=found if reached != "found" else "", updated=TODAY.isoformat()))
+    return rows
+
+
+NUM = re.compile(r"[MLCZ]|-?\d+(?:\.\d+)?")
+
+
+def _polygon(d: str) -> list[tuple[float, float]]:
+    """Flatten an absolute M/L/C/Z path into a polyline."""
+    toks = NUM.findall(d)
+    pts: list[tuple[float, float]] = []
+    i, cmd = 0, ""
+    while i < len(toks):
+        if toks[i] in "MLCZ":
+            cmd = toks[i]
+            i += 1
+            continue
+        n = 6 if cmd == "C" else 2
+        v = [float(t) for t in toks[i:i + n]]
+        i += n
+        if cmd == "C":
+            x0, y0 = pts[-1]
+            for k in range(1, 25):
+                t = k / 24
+                m = 1 - t
+                pts.append((m**3 * x0 + 3 * m * m * t * v[0] + 3 * m * t * t * v[2] + t**3 * v[4],
+                            m**3 * y0 + 3 * m * m * t * v[1] + 3 * m * t * t * v[3] + t**3 * v[5]))
+        else:
+            pts.append((v[0], v[1]))
+    return pts
+
+
+def _hits(poly, box) -> bool:
+    x0, y0, x1, y1 = box
+    n = len(poly)
+    inside = lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1  # noqa: E731
+    if any(inside(p) for p in poly):
+        return True
+    for k in range(n):                       # sample along every edge
+        (ax, ay), (bx, by) = poly[k], poly[(k + 1) % n]
+        for t in range(1, 20):
+            if inside((ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20)):
+                return True
+    cx, cy, ins = (x0 + x1) / 2, (y0 + y1) / 2, False   # box swallowed by the polygon
+    for k in range(n):
+        (ax, ay), (bx, by) = poly[k], poly[(k + 1) % n]
+        if (ay > cy) != (by > cy) and cx < ax + (cy - ay) * (bx - ax) / (by - ay):
+            ins = not ins
+    return ins
+
+
+class LabelLayoutTests(unittest.TestCase):
+    def check(self, rows, title):
+        svg = report.render_svg(rows, title)
+        root = ET.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        vb = [float(v) for v in root.get("viewBox").split()]
+        boxes = [(el.get("data-node"), (float(el.get("x")), float(el.get("y")),
+                                        float(el.get("x")) + float(el.get("width")),
+                                        float(el.get("y")) + float(el.get("height"))))
+                 for el in root.iter(ns + "rect") if el.get("class") == "halo"]
+        polys = [_polygon(el.get("d")) for el in root.iter(ns + "path")]
+        self.assertGreater(len(boxes), 3)
+        self.assertGreater(len(polys), 3)
+        for key, b in boxes:
+            self.assertTrue(b[0] >= 0 and b[1] >= 0 and b[2] <= vb[2] and b[3] <= vb[3], f"{key} leaves the canvas")
+            for poly in polys:
+                self.assertFalse(_hits(poly, b), f"label {key} sits on a flow band")
+        for i, (ka, a) in enumerate(boxes):
+            for kb, b in boxes[i + 1:]:
+                self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3],
+                                 f"labels {ka} and {kb} overlap")
+        # phone check: an image shown 390px wide must keep every label at 11px or more
+        scale = 390 / vb[2]
+        for el in root.iter(ns + "text"):
+            if el.get("font-size"):
+                self.assertGreaterEqual(float(el.get("font-size")) * scale, 11.0, "label too small at 390px")
+        self.assertLessEqual(vb[2], 420)
+        return svg
+
+    def test_fixture_windows_have_clear_labels(self):
+        for days, name in ((30, "30d"), (90, "90d"), (None, "all")):
+            with self.subTest(name):
+                self.check(report.select(fixture_rows(), TODAY, days), name)
+
+    def test_crowded_case_has_clear_labels(self):
+        rows = crowded_rows()
+        kinds = {n.key for n in report.build_nodes(rows)}
+        self.assertGreaterEqual(len(kinds), 12)          # really is crowded
+        self.check(rows, "crowded")
+
+    def test_checker_catches_a_label_on_a_band(self):
+        poly = _polygon("M0,0 L100,0 C120,0 120,50 140,50 L140,60 C120,60 120,10 100,10 L0,10 Z")
+        self.assertTrue(_hits(poly, (20, 2, 60, 8)))
+        self.assertFalse(_hits(poly, (20, 20, 60, 40)))
 
 
 class CardTests(unittest.TestCase):

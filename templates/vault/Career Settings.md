@@ -9,9 +9,12 @@ no tool ever writes it. Keep entries plain (company display names as used in the
 
 > How it takes effect:
 > - `dream_companies` — priority boost: postings sort to the top of the Dashboard queue.
-> - `never_work_for` — hard exclude: postings never appear in digests; existing job notes move to
->   excluded with reason `user-setting`. (Source feeds can't be filtered at the source, so
->   exclusion happens at ingest.)
+> - `never_work_for` — hard exclude: `career add` refuses the employer (unless `--force`) and its
+>   jobs are listed under Excluded on the Dashboard, never in the queue. Existing job notes are
+>   not edited; set their status yourself. (Source feeds can't be filtered at the source, so
+>   exclusion happens at ingest.) Matching ignores case, accents and punctuation; a trailing
+>   `# comment` after a name is fine. A missing or malformed file stops the engine, it never
+>   means "no exclusions".
 > - `tier_overrides` — per-company fine-tuning: `dream`, `boost`, `normal`, `hold`, `avoid`.
 >   `hold`/`avoid` = deprioritized or hidden.
 >
