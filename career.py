@@ -322,16 +322,6 @@ def cmd_check_jd(args) -> int:
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
 
-def default_state_dir() -> Path:
-    import os
-    env = os.environ.get("CAREER_STATE_DIR")
-    if env:
-        return Path(env)
-    if os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / "career-hub"
-    return Path.home() / ".local" / "share" / "career-hub"
-
-
 def cmd_migrate(args) -> int:
     try:
         if args.undo:
@@ -342,7 +332,7 @@ def cmd_migrate(args) -> int:
             return 0
         if not (args.src and args.to):
             raise SystemExit("migrate needs --from <workspace> and --to <vault> (or --to <vault> --undo <timestamp>)")
-        sd = Path(args.state_dir) if args.state_dir else default_state_dir()
+        sd = Path(args.state_dir) if args.state_dir else paths.default_state_dir()
         plan = migrate_mod.make_plan(args.src, args.to, sd)
         print(migrate_mod.format_plan(plan, args.write))
         if not args.write:

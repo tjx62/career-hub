@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from engine import jobnote, schema
+from engine.paths import Home
 from engine.tracker import URL_RE, Row, parse_tracker
 from engine.vault_sync import comp_max_k
 
@@ -433,10 +434,11 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     il = jobs_ws / "ingest-log.md"
     if il.is_file():
         add_file("state", "state", "ingest-log.md", il)
-    for t in STATE_TREES:
+    ev = Home(vt, "vault", sd).evidence_dir.relative_to(sd).as_posix()    # per-vault namespace, as the engine reads it
+    for t, dest in (("jd-evidence", ev), ("evidence", ev.rsplit("/", 1)[0] + "/evidence")):
         if (jobs_ws / t).is_dir():
             for p in _walk(jobs_ws / t):
-                add_file("state", "state", f"{t}/{p.relative_to(jobs_ws / t).as_posix()}", p)
+                add_file("state", "state", f"{dest}/{p.relative_to(jobs_ws / t).as_posix()}", p)
     if (ws / "offers").is_dir():
         for p in _walk(ws / "offers"):
             add_file("state", "state", "offers/" + p.relative_to(ws / "offers").as_posix(), p)
@@ -622,6 +624,7 @@ def _atomic_json(path: Path, obj) -> None:
 
 
 def undo(vault, stamp: str) -> list[str]:
+    assert_no_links(vault)        # the argument as given, before any '..' is collapsed
     vt = Path(os.path.abspath(vault))
     if not re.fullmatch(r"[0-9TZ]+", stamp or ""):
         raise MigrateError(f"bad timestamp {stamp!r}")

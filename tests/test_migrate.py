@@ -29,6 +29,12 @@ def tree(root: Path):
 
 
 class MigrateCase(unittest.TestCase):
+    @staticmethod
+    def evidence_rel(vault):
+        from engine.paths import Home
+        h = Home(vault, "vault", Path("/s"))
+        return h.evidence_dir.relative_to("/s").as_posix()
+
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         self.addCleanup(self._td.cleanup)
@@ -105,7 +111,7 @@ class TestWrite(MigrateCase):
         self.assertNotIn("Resume/build.py", v)
         self.assertEqual(json.loads((self.vault / ".career/schema.json").read_text())["next_id"], 25)
         # floor, offers, agent state: local only
-        for rel in ("career.toml", "ingest-state.json", "ingest-log.md", "jd-evidence/J-001.html", "offers/acme.md"):
+        for rel in ("career.toml", "ingest-state.json", "ingest-log.md", self.evidence_rel(self.vault) + "/J-001.html", "offers/acme.md"):
             self.assertIn(rel, s)
         self.assertIn("comp_floor", (self.state / "career.toml").read_text())
         blob = "".join((self.vault / p).read_text(errors="ignore") for p in v if p.endswith((".md", ".toml", ".json", ".txt")))
@@ -293,6 +299,15 @@ class TestGuardEdges(MigrateCase):
         rc, _, err = run("--from", str(self.ws), "--to", str(self.vault.parent / "x" / ".." / "vault"), "--state-dir", str(self.state))
         self.assertEqual(rc, 2)
         self.assertIn("..", err)
+
+    def test_undo_dotdot_vault_refused(self):
+        rc, _, err = run("--to", str(self.vault.parent / "x" / ".." / "vault"), "--undo", "20260101T000000Z")
+        self.assertEqual(rc, 2)
+        self.assertIn("..", err)
+
+    def test_default_state_dir_is_the_engines(self):
+        from engine import paths
+        self.assertIs(career.paths.default_state_dir, paths.default_state_dir)
 
     def test_repeat_undo_still_checks_links(self):
         run(*self.args, "--write")
