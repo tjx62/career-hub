@@ -42,7 +42,7 @@ hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 | `verify <lane> --golden <md> [--pdf <pdf>]` | byte-identical regression gate; composes into a temp dir, never overwrites approved exports |
 | `add` | new posting: creates `Jobs/J-### …md`, enforces the dedupe key, blocks excluded employers, warns on below-floor comp |
 | `status <J-xxx> <state>` | move a posting: `matrix → tailored → applied → screen → interview → offer / closed / excluded / hold` (bumps `reached`) |
-| `outcome <J-xxx> <value>` | record how it ended: not-selected / ghosted / withdrew / accepted / declined (`--clear` reopens) |
+| `outcome <J-xxx> <value>` | record how it ended: not-selected / ghosted / withdrew / accepted / declined (`--clear` blanks it; use `status` to reopen) |
 | `check` | settings validity + generated-note staleness + conflict copies (read-only) |
 | `sync-vault` | regenerate the dashboard, Ingest Log, Jobs.base and Companies managed blocks (dry-run by default; `--write` applies) |
 | `report` | KPI row + Pipeline Sankey SVGs for 30d/90d/all (dry-run by default) |
@@ -88,9 +88,10 @@ Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architectur
   than ever resurfacing an excluded employer. A settings-error banner appears on the dashboard.
 - **Hand-edit detection**: generated notes are hashed (ledger in the state dir, keyed by vault);
   a hand-edited generated note is skipped and reported — never clobbered.
-- **Redaction backstop**: emails, phone numbers and absolute local paths never reach the
-  vault (and so never the private remote).
-- **Pre-commit + publish gates**: a denylist (kept outside the repo, ACL-limited to you)
+- **Redaction backstop**: emails, phone numbers and absolute local paths never reach a
+  *generated* vault note. Text you type yourself is stored as written (and goes to your
+  private remote).
+- **Pre-commit + publish gates (this public repo)**: a denylist (kept outside the repo, ACL-limited to you)
   plus email/phone/path regexes block every commit; `scripts/prepublish_scan.py` runs the
   same checks over the full tree and git history before anything is shared.
 - **Truthfulness**: resume prose and company notes may only claim skills the intake

@@ -23,7 +23,8 @@
 ## Phone (Obsidian Git)
 
 Phones sync through the **Obsidian Git** community plugin against the same private GitHub
-remote: clone the vault repo into the phone vault, authenticate with a token or SSH key,
+remote: clone the vault repo into the phone vault, authenticate over HTTPS with a fine-scoped personal access token (the plugin does not
+support SSH on mobile),
 and set the plugin to pull on open and commit-and-push on an interval. Obsidian mobile
 git is slower and less capable than desktop; keep edits small, pull before editing, and
 commit/push when done. A job edited on the phone and by the CLI at the same time is an

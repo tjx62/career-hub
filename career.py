@@ -326,6 +326,7 @@ def cmd_check_jd(args) -> int:
             for q in phrases:
                 fh.write(f"# {args.jid or rep.sha256[:12]} sha256:{rep.sha256[:12]}\n{q}\n")
         print(f"evidence: {ev}")
+        backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
 
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
@@ -337,6 +338,7 @@ def cmd_migrate(args) -> int:
                 raise SystemExit("--undo needs --to <vault>")
             for line in migrate_mod.undo(args.to, args.undo):
                 print(line)
+            backup_mod.auto_commit(Path(args.to), f"career: migrate undo {args.undo}")
             return 0
         if not (args.src and args.to):
             raise SystemExit("migrate needs --from <workspace> and --to <vault> (or --to <vault> --undo <timestamp>)")
@@ -367,6 +369,9 @@ def cmd_backup(args) -> int:
         if args.init:
             for line in backup_mod.init_repo(vault, write=write):
                 print(line)
+        if args.init and not write:
+            print("(dry-run: the commit/push preview needs the repo; run without --dry-run)")
+            return 0
         res = backup_mod.run_backup(vault, write=write, push=not args.no_push,
                                     message=args.message or "career: backup")
     except backup_mod.BackupError as e:

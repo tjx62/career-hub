@@ -111,7 +111,8 @@ Expected:
 J-025: matrix -> tailored
 ```
 
-When a job ends, record how (this closes it; `--clear` reopens):
+When a job ends, record how (this closes it; `--clear` only blanks the outcome, so also
+run `status` to reopen it):
 
 ```bash
 python career.py outcome J-025 withdrew
@@ -137,8 +138,8 @@ vault-mirror: not generated yet (run sync-vault)
 ```
 
 (After `python career.py sync-vault --write` the last line reads `vault-mirror: fresh`;
-it reads `STALE` after you or an agent change a job note. `check` also reports duplicate
-job ids and stray conflict copies.)
+it reads `STALE` after you or an agent change a job note. `check` also reports stray
+conflict copies; `sync-vault` refuses to run on duplicate job ids.)
 
 ## 7 · Make it yours
 
@@ -173,7 +174,8 @@ automatically, and `career backup` pushes (or set `auto_push = true` under `[bac
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
 
 **Phone:** install the Obsidian Git plugin, clone the same private repo into a phone vault
-(token or SSH key), pull on open, commit and push on an interval. If a push is rejected,
+(HTTPS + a fine-scoped personal access token; SSH is not supported on mobile),
+pull on open, commit and push on an interval. If a push is rejected,
 pull first; the engine never force-pushes.
 
 ## 9 · Upgrades

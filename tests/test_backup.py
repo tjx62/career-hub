@@ -83,6 +83,8 @@ class BackupTests(unittest.TestCase):
         (self.vault / "Resume" / "out" / "r.md").write_text("x")
         (self.vault / "Reports").mkdir(exist_ok=True)
         (self.vault / "Reports" / "a.svg").write_text("<svg/>")
+        (self.vault / ".career" / "migration" / "x").mkdir(parents=True)
+        (self.vault / ".career" / "migration" / "x" / "manifest.json").write_text("{}")
         (self.vault / ".obsidian").mkdir()
         (self.vault / ".obsidian" / "workspace.json").write_text("{}")
         res = backup.run_backup(self.vault)
@@ -90,9 +92,10 @@ class BackupTests(unittest.TestCase):
         files = self.tracked()
         for bad in ("career.toml", "Offers/o.md", "Private/p.md", ".career/ingest-state.json",
                     ".career/ats-board-state.json", "Resume/out/r.pdf", "Resume/out/r.md",
-                    "Reports/a.svg", ".obsidian/workspace.json"):
+                    ".obsidian/workspace.json", ".career/migration/x/manifest.json"):
             self.assertNotIn(bad, files)
         self.assertTrue(any(f.startswith("Jobs/J-001 ") for f in files))
+        self.assertIn("Reports/a.svg", files)   # the dashboard embeds it; the phone needs it
         self.assertIn("Career Settings.md", files)
         self.assertIn(".career/schema.json", files)
         self.assertIn("Resume/resume-source.md", files)
@@ -102,6 +105,35 @@ class BackupTests(unittest.TestCase):
         (self.vault / "Jobs" / "J-099 Acme - Cloud-Security Engineer - Platform.md").write_text("x")
         backup.run_backup(self.vault)
         self.assertIn("Jobs/J-099 Acme - Cloud-Security Engineer - Platform.md", self.tracked())
+
+    def test_weak_gitignore_is_refused(self):
+        git(self.vault, "init", "-q")
+        (self.vault / ".gitignore").write_text("")
+        with self.assertRaises(backup.BackupError):
+            backup.run_backup(self.vault)
+        (self.vault / ".gitignore").write_text("*\n!*/\n!*.md\n")   # allows Offers/*.md etc.
+        with self.assertRaises(backup.BackupError):
+            backup.run_backup(self.vault)
+        self.assertEqual(git(self.vault, "ls-files").strip(), "")
+
+    def test_forbidden_file_in_history_blocks_even_if_untracked_now(self):
+        self.init()
+        (self.vault / "career.toml").write_text("x")
+        git(self.vault, "add", "-f", "career.toml")
+        git(self.vault, "commit", "-q", "-m", "oops")
+        git(self.vault, "rm", "-q", "--cached", "career.toml")
+        with self.assertRaises(backup.BackupError) as cm:
+            backup.run_backup(self.vault)
+        self.assertIn("history", str(cm.exception))
+
+    def test_unfinished_merge_is_refused(self):
+        self.init()
+        backup.run_backup(self.vault)
+        (self.vault / ".git" / "MERGE_HEAD").write_text(git(self.vault, "rev-parse", "HEAD"))
+        (self.vault / "Jobs" / "J-077 A - B.md").write_text("<<<<<<<")
+        with self.assertRaises(backup.BackupError):
+            backup.run_backup(self.vault)
+        self.assertNotIn("Jobs/J-077 A - B.md", self.tracked())
 
     def test_tracked_forbidden_file_aborts(self):
         self.init()
@@ -205,6 +237,10 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue((self.vault / ".git").is_dir())
         self.assertEqual(career.main(["backup", "--home", str(self.vault), "--dry-run"]), 0)
+
+    def test_cli_init_dry_run_previews(self):
+        self.assertEqual(career.main(["backup", "--home", str(self.vault), "--init", "--dry-run"]), 0)
+        self.assertFalse((self.vault / ".git").exists())
 
 
 class TemplateTests(unittest.TestCase):

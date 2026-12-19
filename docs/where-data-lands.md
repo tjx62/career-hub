@@ -16,7 +16,7 @@ folder outside the vault (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`,
 | Preferences (tiers, never-work-for) | vault `Career Settings.md` | engine (read-only, fail-closed) | vault git remote |
 | Hub / workflow notes | vault (seeded once from `templates/vault/`) | none | vault git remote |
 | Canary phrases, schema/id hint, non-sensitive config | vault `.career/` | engine | vault git remote |
-| Dashboard, Ingest Log, `Reports/*.svg` | vault (generated, hash-stamped) | you | generated notes yes, SVGs **no** |
+| Dashboard, Ingest Log, `Reports/*.svg` | vault (generated, hash-stamped) | you (the phone reads the SVGs) | vault git remote |
 | Comp floor, exclude keywords | state dir `career.toml` | engine | **never** |
 | Offers / negotiation notes | local folder outside the vault | you | **never** |
 | Ingest ledger, board state, sync ledger, JD evidence, locks | state dir | ingest agent, engine | **never** (rebuildable) |
@@ -36,8 +36,10 @@ vault does **not** live in OneDrive or any other file-sync folder (git inside a 
 folder corrupts). The allowlist `.gitignore`
 (`templates/vault/.gitignore`) is deny-by-default and additionally hard-denies
 `career.toml`, `Offers/`, `Private/`, `*-state.json`, `jd-evidence/`, `Resume/out/`,
-`*.docx`, `*.pdf`, `*.svg` and `.obsidian/`. `career backup` refuses to run without it
-and aborts if a forbidden file is ever tracked.
+`*.docx`, `*.pdf`, migration manifests (absolute local paths) and `.obsidian/`. Before every
+backup, `career backup` probes that the vault's `.gitignore` really is that allowlist, and
+aborts if a forbidden file is tracked or already in history (history is what gets pushed),
+or if a merge/rebase is unfinished.
 
 Because a second cloud copy (GitHub) now holds your job notes and resume source, keep the
 remote **private** and never add it as a remote of the public engine repo.

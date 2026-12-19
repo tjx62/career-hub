@@ -99,6 +99,31 @@ def init_repo(vault: Path, write: bool = True) -> list[str]:
     return out
 
 
+PROBE_IGNORED = ("career.toml", "nested/career.toml", "Offers/o.md", "nested/Offers/o.md",
+                 "Private/p.md", ".career/ingest-state.json", ".career/ats-board-state.json",
+                 "jd-evidence/J-001/flags.json", "Resume/out/r.md", "Resume/out/r.pdf",
+                 ".obsidian/workspace.json", ".career/migration/x/manifest.json",
+                 "unlisted.json", "secrets.txt", "x.docx")
+PROBE_KEPT = ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", ".career/schema.json",
+              "Reports/pipeline-all.svg")
+
+
+def _unfinished_op(vault: Path) -> str | None:
+    gd = vault / ".git"
+    if gd.is_dir():
+        for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+            if (gd / n).exists():
+                return n
+    if _git(vault, "ls-files", "-u").stdout.strip():
+        return "unmerged paths"
+    return None
+
+
+def _forbidden(path: str) -> bool:
+    return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(Path(path).name, g)
+               for g in FORBIDDEN_GLOBS) or path.startswith(".career/migration/")
+
+
 def _preflight(vault: Path) -> None:
     if not is_repo_root(vault):
         raise BackupError("the vault is not its own git repo (no .git in it); "
@@ -106,11 +131,26 @@ def _preflight(vault: Path) -> None:
     if not (vault / ".gitignore").exists():
         raise BackupError("the vault has no .gitignore allowlist; refusing to back up "
                           "(run `career backup --init`)")
-    tracked = _git(vault, "ls-files", "-z").stdout.split("\0")
-    for f in filter(None, tracked):
-        if any(fnmatch.fnmatch(f, g) or fnmatch.fnmatch(Path(f).name, g) for g in FORBIDDEN_GLOBS):
-            raise BackupError(f"'{f}' is tracked but must never be backed up; "
-                              "`git rm --cached` it first")
+    op = _unfinished_op(vault)
+    if op:
+        raise BackupError(f"unfinished git operation ({op}); resolve it first, then back up")
+    # the existing .gitignore must really be the allowlist, not just any file
+    for rel in PROBE_IGNORED:
+        if _git(vault, "check-ignore", "-q", "--no-index", rel, check=False).returncode != 0:
+            raise BackupError(f".gitignore does not ignore '{rel}'; it is not the allowlist "
+                              "template (templates/vault/.gitignore); fix it before backing up")
+    for rel in PROBE_KEPT:
+        if _git(vault, "check-ignore", "-q", "--no-index", rel, check=False).returncode == 0:
+            raise BackupError(f".gitignore would ignore '{rel}'; it is not the allowlist template")
+    # what is tracked now AND everything already in history (it would be pushed)
+    seen = _git(vault, "ls-files", "-z").stdout.split("\0")
+    hist = _git(vault, "log", "--format=", "--name-only", "-z", "HEAD", check=False)
+    seen += hist.stdout.split("\0") if hist.returncode == 0 else []
+    for f in sorted({f.strip("\n") for f in seen if f.strip("\n")}):
+        if _forbidden(f):
+            raise BackupError(f"'{f}' is in this repo's tracked files or history but must never "
+                              "be backed up; removing it from the index is not enough, because "
+                              "history is pushed. Rewrite history or start a fresh repo")
 
 
 def _remote(vault: Path, settings: dict) -> str | None:
@@ -129,7 +169,7 @@ def _commit(vault: Path, message: str, write: bool, res: Result) -> None:
     _git(vault, "add", "-A")
     staged = _git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
     for f in filter(None, staged):   # re-check what is about to enter history
-        if any(fnmatch.fnmatch(f, g) or fnmatch.fnmatch(Path(f).name, g) for g in FORBIDDEN_GLOBS):
+        if _forbidden(f):
             _git(vault, "reset", "-q")
             raise BackupError(f"'{f}' was staged but must never be backed up")
     if not any(staged):

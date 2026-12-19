@@ -55,15 +55,17 @@ Ownership classes, declared in frontmatter:
 - The vault root holds its own `.git`; `career backup --init` creates it and installs the
   allowlist `.gitignore`. The remote is yours to add and must be private.
 - Engine write commands (`add`, `status`, `outcome`, `sync-vault --write`, `report
-  --write`, `migrate --write`) commit after the batch when the vault is a repo
+  --write`, `check-jd --write`, `migrate --write`/`--undo`) commit after the batch when the vault is a repo
   (`[backup] auto_commit`, default on). `career backup` commits anything else (hand edits
   from Obsidian) and pushes if a remote is configured. Pushes are never forced; a
   rejected push is reported and you pull/merge first.
 - Phones use the Obsidian Git plugin against the same remote.
 - Dry-run by default for `sync-vault`, `report`, `migrate`; generated notes carry a hash
   of `Jobs/` so staleness is provable (`check` exits 3), not guessed.
-- Redaction backstop on every rendered line (emails, phones, absolute paths).
-- `check` scans the whole vault tree for stray conflict copies and duplicate job ids.
+- Redaction backstop on every generated line (emails, phones, absolute paths); text you
+  type into notes is stored as written.
+- `check` scans the whole vault tree for stray conflict copies; `sync-vault` refuses
+  duplicate job ids.
 
 ## Posting hygiene firewall (trust boundary)
 
