@@ -1,84 +1,95 @@
 #!/usr/bin/env python3
-"""Tracker row operations for the career-hub CLI (plan D9): `add` and `status`.
+"""Job operations for the career-hub CLI (plan D9): `add`, `status`, `outcome`.
 
-- add allocates the next `J-###`, enforces the dedupe key
-  (normalized company | normalized title | ATS URL), blocks excluded employers
-  (fail-closed settings), warns on below-floor comp, and appends INSIDE the first
-  table block (never across a blank line — that strands rows, task 0.5's bug).
-- status validates the D9 enum and updates the row in place (Applied date stamped
-  when the row first reaches `applied` or later).
+Jobs live as one note each under ``<vault>/Jobs/`` (engine/jobnote.py); the
+legacy tracker table (engine/tracker.py) is frozen and read-only (``migrate``).
+
+- add allocates the next ``J-###``, enforces the dedupe key
+  (normalized company | normalized title | canonical ATS URL), blocks excluded
+  employers (fail-closed settings), warns on below-floor comp, and creates the note.
+- status validates the enum, moves ``reached`` up (never down) and stamps
+  ``updated`` always and ``applied`` the first time the job reaches applied or later.
+- outcome records how a job ended (validated) and closes it (status ``closed``,
+  ``closed`` date) unless it is already closed/excluded.
 """
 from __future__ import annotations
 
 import re
-import unicodedata
 from datetime import date
 from pathlib import Path
 
-from engine.tracker import STATUS_ENUM, normalize, parse_tracker
+from engine import jobnote, schema
+from engine.tracker import STATUS_ENUM
+
+APPLIED_OR_LATER = ("applied", "screen", "interview", "offer")
+TERMINAL = ("closed", "excluded")
 
 
 class OpsError(RuntimeError):
-    """Refusal (dedupe hit, excluded employer, malformed tracker, unknown id...)."""
+    """Refusal (dedupe hit, excluded employer, malformed note, unknown id...)."""
 
 
-def _norm(s: str) -> str:
-    return normalize(s)
+def jobs_dir(vault: Path) -> Path:
+    return Path(vault) / "Jobs"
 
 
-def _esc(cell: str) -> str:
-    return cell.replace("|", "\\|").strip()
+def _today(on_date: str | None) -> str:
+    d = on_date or date.today().isoformat()
+    if not schema.DATE_RE.match(d):
+        raise OpsError(f"date {d!r} is not YYYY-MM-DD")
+    return d
 
 
-def allocate_next_id(rows) -> str:
-    nums = [int(r.id.replace("J-", "")) for r in rows if re.match(r"^J-\d{3}$", r.id)]
-    return f"J-{max(nums) + 1:03d}" if nums else "J-001"
+def _stage(status: str) -> str | None:
+    """Ladder stage a status stands for (matrix = found)."""
+    return "found" if status == "matrix" else (status if status in schema.REACHED_ENUM else None)
 
 
-def _first_table_span(lines: list[str]) -> tuple[int, int]:
-    start = next((i for i, l in enumerate(lines, 1) if l.strip().upper().startswith("| ID")),
-                 None)
-    if start is None:
-        raise OpsError("no tracker table found")
-    i = start + 1
-    if i <= len(lines) and set(lines[i - 1].replace("|", "").strip()) <= {"-"}:
-        i += 1
-    end = None
-    for j in range(i, len(lines) + 1):
-        s = lines[j - 1].strip()
-        if s.startswith("|"):
-            end = j
-        elif s == "":
-            if end:
-                break
-        else:
-            if end:
-                break
-    if end is None:
-        raise OpsError("tracker table has no rows")
-    return start, end
+def next_reached(current: str | None, status: str) -> str | None:
+    """Monotonic `reached`; a job that only sits in hold/closed/excluded has at least `found`."""
+    out = schema.bump_reached(current, _stage(status) or "")
+    return out or "found"
 
 
-def add_row(workspace: Path, company: str, role: str, comp: str, lane: str, url: str,
-            status: str = "matrix", notes: str = "", next_action: str = "",
-            settings=None, comp_floor_k: float | None = None,
-            force: bool = False) -> tuple[str, list[str]]:
-    """Append a new posting row. Returns (id, warnings). Raises OpsError on refusal."""
+def _index(vault: Path) -> jobnote.Index:
+    idx = jobnote.build_index(jobs_dir(vault))
+    bad = idx.errors + [f"duplicate id {k}: {', '.join(p.name for p in v)}"
+                        for k, v in idx.duplicate_ids.items()]
+    if bad:
+        raise OpsError("Jobs/ has errors; fixing is required first:\n  " + "\n  ".join(bad))
+    return idx
+
+
+def _find(idx: jobnote.Index, jid: str) -> jobnote.Note:
+    n = idx.by_id(jid)
+    if n is None:
+        raise OpsError(f"{jid} not found (have {len(idx.notes)} jobs)")
+    return n
+
+
+def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, lane: str,
+            url: str, status: str = "matrix", notes: str = "", next_action: str = "",
+            settings=None, comp_floor_k: float | None = None, force: bool = False,
+            on_date: str | None = None) -> tuple[str, list[str]]:
+    """Create a job note. Returns (id, warnings). Raises OpsError on refusal."""
     from engine.settings import Settings
 
-    tracker = workspace / "jobs" / "tracker.md"
-    rep = parse_tracker(tracker)
-    if rep.errors:
-        raise OpsError("tracker has hard errors; fixing is required before add:\n  " +
-                       "\n  ".join(f"{c}: {d}" for s, c, d in rep.findings if s == "error"))
+    if status not in STATUS_ENUM:
+        raise OpsError(f"status {status!r} not in enum {STATUS_ENUM}")
+    today = _today(on_date)
+    jd = jobs_dir(vault)
+    jd.mkdir(parents=True, exist_ok=True)
+    idx = _index(vault)
     settings = settings or Settings()
     warnings: list[str] = []
 
-    key = (_norm(company), _norm(role), url.rstrip("/"))
-    for row in rep.rows:
-        if row.dedupe_key == key:
-            raise OpsError(f"dedupe: {row.id} already covers {company!r} / {role!r} / {url} — "
-                           "fold the new sighting into that row's notes instead (do not append)")
+    dup = idx.find_duplicate(company, role, url)
+    if dup:
+        raise OpsError(f"dedupe: {dup.id} already covers {company!r} / {role!r} / {url} — "
+                       "fold the new sighting into that job's notes instead (do not add)")
+    for s in idx.similar(company, role):
+        warnings.append(f"{s.id} has the same company and role at a different URL "
+                        "(added anyway; check it is not the same posting)")
     tier = settings.tier(company)
     if tier == "never" and not force:
         raise OpsError(f"{company!r} matches never_work_for (tier=never); refusing to add "
@@ -91,44 +102,85 @@ def add_row(workspace: Path, company: str, role: str, comp: str, lane: str, url:
         comp_max = float(m.group(2) or m.group(1))
     if comp_max is not None and comp_floor_k is not None and comp_max < comp_floor_k:
         warnings.append(f"posted comp max ${comp_max:g}K is below the configured floor "
-                        f"${comp_floor_k:g}K (row added; consider excluding)")
+                        f"${comp_floor_k:g}K (job added; consider excluding)")
 
-    lines = tracker.read_text(encoding="utf-8").splitlines()
-    start, end = _first_table_span(lines)
-    new_id = allocate_next_id(rep.rows)
-    next_cell = next_action or f"liveness check same-day, then tailor; canonical apply URL: {url}"
-    row_line = (f"| {new_id} | {_esc(company)} | {_esc(role)} | {_esc(comp)} | {_esc(lane)} | "
-                f"{status} | {_esc(next_cell)} | — | {_esc(notes or '-')} |")
-    lines.insert(end, row_line)
-    tracker.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    new_id = jobnote.allocate_id(idx, locks_dir)
+    fields: dict = {
+        "schema": schema.SCHEMA_VERSION, "id": new_id, "company": company.strip(),
+        "role": role.strip(), "lane": lane, "comp": comp,
+        "comp_max_k": (int(comp_max) if comp_max is not None and comp_max == int(comp_max)
+                       else comp_max),
+        "url": jobnote.canonical_url(url), "status": status,
+        "reached": next_reached(None, status), "found": today, "updated": today,
+        "next": next_action or f"liveness check same-day, then tailor; canonical apply URL: {url}",
+        "source": "manual",
+    }
+    if status in APPLIED_OR_LATER:
+        fields["applied"] = today
+    if status in TERMINAL:
+        fields["closed"] = today
+    fields = {k: v for k, v in fields.items() if v is not None}
+    body = f"\n## Notes\n\n{notes.strip()}\n" if notes and notes.strip() else ""
+    path = jd / jobnote.note_filename(new_id, company, role)
+    try:
+        jobnote.create_note(path, fields, body)
+    except jobnote.JobNoteError as e:
+        raise OpsError(str(e)) from None
     return new_id, warnings
 
 
-def set_status(workspace: Path, jid: str, state: str, on_date: str | None = None) -> tuple[str, str]:
-    """Move a posting. Returns (old_status, new_status)."""
+def _update(vault: Path, jid: str, build) -> tuple[jobnote.Note, jobnote.Note]:
+    idx = _index(vault)
+    before = _find(idx, jid)
+    try:
+        after = jobnote.update_note(before.path, build, expected_rev=before.rev)
+    except jobnote.JobNoteError as e:
+        raise OpsError(str(e)) from None
+    return before, after
+
+
+def set_status(vault: Path, jid: str, state: str, on_date: str | None = None) -> tuple[str, str]:
+    """Move a job. Returns (old_status, new_status)."""
     if state not in STATUS_ENUM:
         raise OpsError(f"status {state!r} not in enum {STATUS_ENUM} "
                        "(user-decide is a next action, not a status)")
-    tracker = workspace / "jobs" / "tracker.md"
-    rep = parse_tracker(tracker)
-    if rep.errors:
-        raise OpsError("tracker has hard errors; fixing is required before status changes")
-    rows = {r.id: r for r in rep.rows}
-    if jid not in rows:
-        raise OpsError(f"{jid} not found (have {len(rep.rows)} rows)")
-    row = rows[jid]
-    if re.match(r"^J-\d{3}$", row.id) is None:
-        raise OpsError(f"bad id {row.id!r}")
-    lines = tracker.read_text(encoding="utf-8").splitlines()
-    old = lines[row.line_no - 1]
-    cells = [c.strip() for c in re.split(r"(?<!\\)\|", old.strip().strip("|"))]
-    cells = [_esc(c.replace("\\|", "|")) for c in cells]
-    if len(cells) < 9:
-        raise OpsError(f"row {jid} has {len(cells)} cells; expected 9")
-    old_status = cells[5]
-    cells[5] = state
-    if state in ("applied", "screen", "interview", "offer") and cells[7].lower() in ("—", "-", ""):
-        cells[7] = on_date or date.today().isoformat()
-    lines[row.line_no - 1] = "| " + " | ".join(cells) + " |"
-    tracker.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    return old_status, state
+    today = _today(on_date)
+
+    def build(note):
+        f = note.fields
+        ups = {"status": state, "reached": next_reached(f.get("reached") or None, state),
+               "updated": today}
+        if state in APPLIED_OR_LATER and not f.get("applied"):
+            ups["applied"] = today
+        if state in TERMINAL and not f.get("closed"):
+            ups["closed"] = today
+        elif state not in TERMINAL and f.get("closed") and not f.get("outcome"):
+            ups["closed"] = None  # reopened
+        return ups
+
+    before, _ = _update(vault, jid, build)
+    return str(before.fields.get("status") or ""), state
+
+
+def set_outcome(vault: Path, jid: str, outcome: str | None, on_date: str | None = None
+                ) -> tuple[str, str]:
+    """Record how a job ended and close it. ``outcome=None`` blanks the outcome only (status and
+    closed date stay; use `status` to move the job on). Returns (old_status, new_status)."""
+    if outcome is not None and outcome not in schema.OUTCOME_ENUM:
+        raise OpsError(f"outcome {outcome!r} not in {schema.OUTCOME_ENUM}")
+    today = _today(on_date)
+
+    def build(note):
+        f = note.fields
+        status = f.get("status") or ""
+        ups = {"outcome": outcome, "updated": today,
+               "reached": next_reached(f.get("reached") or None, status)}
+        if outcome is not None:
+            if status not in TERMINAL:
+                ups["status"] = "closed"
+            if not f.get("closed"):
+                ups["closed"] = today
+        return ups
+
+    before, after = _update(vault, jid, build)
+    return str(before.fields.get("status") or ""), str(after.fields.get("status") or "")
