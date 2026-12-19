@@ -1,3 +1,6 @@
+> **Historical.** Recorded against the retired workspace layout. The current flow is in
+> [onboarding.md](onboarding.md); commands there were re-run against `examples/vault`.
+
 # Onboarding rehearsal transcript — CLEAN RUN (final); 2026-12-07 00:00 -0500
 
 Repo: https://github.com/tjx62/career-hub (private, publish branch). Fresh venv + pinned deps.
