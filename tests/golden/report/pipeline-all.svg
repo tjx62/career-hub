@@ -1,83 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 722.49 344" width="722.49" height="344" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Job pipeline, all time</title><desc id="d">All time: Found 59, Applied 33, Not applied 25, Withdrew 1, Interviewed 9, Not selected 4, Withdrew 1, Ghosted 9, Closed 1, In flight 9, Offer 5, Not selected 3, In flight 1, Offer accepted 2, Offer declined 1, Withdrew 1, Open offer 1.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 717.69 344" width="717.69" height="344" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Job pipeline, all time</title><desc id="d">All time: Found 59, Applied 33, Not applied 25, Withdrew 1, Interviewed 9, Not selected 4, Withdrew 1, Ghosted 9, Closed 1, In flight 9, Offer 5, Not selected 3, In flight 1, Offer accepted 2, Offer declined 1, Withdrew 1, Open offer 1.</desc>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#dcecf6"/><rect width="2.4" height="6" fill="#5aa0c8"/></pattern></defs>
-<rect width="722.49" height="344" fill="#ffffff"/>
+<rect width="717.69" height="344" fill="#ffffff"/>
 <text x="16" y="26" font-size="16" font-weight="700" fill="#1d2733">All time</text>
-<path d="M30,72 C60.12,72 60.12,72 90.24,72 L90.24,178.27 C60.12,178.27 60.12,178.27 30,178.27 L30,178.27 Z" fill="#2f5d8a" fill-opacity="0.3"/>
-<path d="M30,178.27 C60.12,178.27 60.12,188.27 90.24,188.27 L90.24,268.78 C60.12,268.78 60.12,258.78 30,258.78 L30,258.78 Z" fill="#9aa5b1" fill-opacity="0.34"/>
-<path d="M30,258.78 C60.12,258.78 60.12,278.78 90.24,278.78 L90.24,282 C60.12,282 60.12,262 30,262 L30,262 Z" fill="#6b7a8d" fill-opacity="0.34"/>
-<path d="M104.24,72 L208.24,72 C223.24,72 223.24,72 238.24,72 L238.24,100.98 C223.24,100.98 223.24,100.98 208.24,100.98 L208.24,100.98 L104.24,100.98 Z" fill="#2f5d8a" fill-opacity="0.3"/>
-<path d="M104.24,100.98 L208.24,100.98 C223.24,100.98 223.24,116 238.24,116 L238.24,128.88 C223.24,128.88 223.24,113.86 208.24,113.86 L208.24,113.86 L104.24,113.86 Z" fill="#c4553a" fill-opacity="0.34"/>
-<path d="M104.24,113.86 L208.24,113.86 C223.24,113.86 223.24,160 238.24,160 L238.24,163.22 C223.24,163.22 223.24,117.08 208.24,117.08 L208.24,117.08 L104.24,117.08 Z" fill="#6b7a8d" fill-opacity="0.34"/>
-<path d="M104.24,117.08 L208.24,117.08 C223.24,117.08 223.24,204 238.24,204 L238.24,232.98 C223.24,232.98 223.24,146.07 208.24,146.07 L208.24,146.07 L104.24,146.07 Z" fill="#b7aea3" fill-opacity="0.34"/>
-<path d="M104.24,146.07 L208.24,146.07 C223.24,146.07 223.24,248 238.24,248 L238.24,251.22 C223.24,251.22 223.24,149.29 208.24,149.29 L208.24,149.29 L104.24,149.29 Z" fill="#9aa5b1" fill-opacity="0.34"/>
-<path d="M104.24,149.29 L208.24,149.29 C223.24,149.29 223.24,292 238.24,292 L238.24,320.98 C223.24,320.98 223.24,178.27 208.24,178.27 L208.24,178.27 L104.24,178.27 Z" fill="#5aa0c8" fill-opacity="0.34"/>
-<path d="M252.24,72 L374.49,72 C389.49,72 389.49,72 404.49,72 L404.49,88.1 C389.49,88.1 389.49,88.1 374.49,88.1 L374.49,88.1 L252.24,88.1 Z" fill="#2f5d8a" fill-opacity="0.3"/>
-<path d="M252.24,88.1 L374.49,88.1 C389.49,88.1 389.49,116 404.49,116 L404.49,125.66 C389.49,125.66 389.49,97.76 374.49,97.76 L374.49,97.76 L252.24,97.76 Z" fill="#c4553a" fill-opacity="0.34"/>
-<path d="M252.24,97.76 L374.49,97.76 C389.49,97.76 389.49,160 404.49,160 L404.49,163.22 C389.49,163.22 389.49,100.98 374.49,100.98 L374.49,100.98 L252.24,100.98 Z" fill="#5aa0c8" fill-opacity="0.34"/>
-<path d="M418.49,72 L535.49,72 C550.49,72 550.49,72 565.49,72 L565.49,78.44 C550.49,78.44 550.49,78.44 535.49,78.44 L535.49,78.44 L418.49,78.44 Z" fill="#1f8a6a" fill-opacity="0.34"/>
-<path d="M418.49,78.44 L535.49,78.44 C550.49,78.44 550.49,116 565.49,116 L565.49,119.22 C550.49,119.22 550.49,81.66 535.49,81.66 L535.49,81.66 L418.49,81.66 Z" fill="#d9a21b" fill-opacity="0.34"/>
-<path d="M418.49,81.66 L535.49,81.66 C550.49,81.66 550.49,160 565.49,160 L565.49,163.22 C550.49,163.22 550.49,84.88 535.49,84.88 L535.49,84.88 L418.49,84.88 Z" fill="#6b7a8d" fill-opacity="0.34"/>
-<path d="M418.49,84.88 L535.49,84.88 C550.49,84.88 550.49,204 565.49,204 L565.49,207.22 C550.49,207.22 550.49,88.1 535.49,88.1 L535.49,88.1 L418.49,88.1 Z" fill="#5aa0c8" fill-opacity="0.34"/>
+<path d="M30,72 C56.62,72 56.62,72 83.24,72 L83.24,178.27 C56.62,178.27 56.62,178.27 30,178.27 L30,178.27 Z" fill="#2f5d8a" fill-opacity="0.3"/>
+<path d="M30,178.27 C56.62,178.27 56.62,188.27 83.24,188.27 L83.24,268.78 C56.62,268.78 56.62,258.78 30,258.78 L30,258.78 Z" fill="#9aa5b1" fill-opacity="0.34"/>
+<path d="M30,258.78 C56.62,258.78 56.62,278.78 83.24,278.78 L83.24,282 C56.62,282 56.62,262 30,262 L30,262 Z" fill="#6b7a8d" fill-opacity="0.34"/>
+<path d="M97.24,72 L206.52,72 C217.52,72 217.52,72 228.52,72 L228.52,100.98 C217.52,100.98 217.52,100.98 206.52,100.98 L206.52,100.98 L97.24,100.98 Z" fill="#2f5d8a" fill-opacity="0.3"/>
+<path d="M97.24,100.98 L206.52,100.98 C217.52,100.98 217.52,116 228.52,116 L228.52,128.88 C217.52,128.88 217.52,113.86 206.52,113.86 L206.52,113.86 L97.24,113.86 Z" fill="#c4553a" fill-opacity="0.34"/>
+<path d="M97.24,113.86 L206.52,113.86 C217.52,113.86 217.52,160 228.52,160 L228.52,163.22 C217.52,163.22 217.52,117.08 206.52,117.08 L206.52,117.08 L97.24,117.08 Z" fill="#6b7a8d" fill-opacity="0.34"/>
+<path d="M97.24,117.08 L206.52,117.08 C217.52,117.08 217.52,204 228.52,204 L228.52,232.98 C217.52,232.98 217.52,146.07 206.52,146.07 L206.52,146.07 L97.24,146.07 Z" fill="#b7aea3" fill-opacity="0.34"/>
+<path d="M97.24,146.07 L206.52,146.07 C217.52,146.07 217.52,248 228.52,248 L228.52,251.22 C217.52,251.22 217.52,149.29 206.52,149.29 L206.52,149.29 L97.24,149.29 Z" fill="#9aa5b1" fill-opacity="0.34"/>
+<path d="M97.24,149.29 L206.52,149.29 C217.52,149.29 217.52,292 228.52,292 L228.52,320.98 C217.52,320.98 217.52,178.27 206.52,178.27 L206.52,178.27 L97.24,178.27 Z" fill="#5aa0c8" fill-opacity="0.34"/>
+<path d="M242.52,72 L371.51,72 C382.51,72 382.51,72 393.51,72 L393.51,88.1 C382.51,88.1 382.51,88.1 371.51,88.1 L371.51,88.1 L242.52,88.1 Z" fill="#2f5d8a" fill-opacity="0.3"/>
+<path d="M242.52,88.1 L371.51,88.1 C382.51,88.1 382.51,116 393.51,116 L393.51,125.66 C382.51,125.66 382.51,97.76 371.51,97.76 L371.51,97.76 L242.52,97.76 Z" fill="#c4553a" fill-opacity="0.34"/>
+<path d="M242.52,97.76 L371.51,97.76 C382.51,97.76 382.51,160 393.51,160 L393.51,163.22 C382.51,163.22 382.51,100.98 371.51,100.98 L371.51,100.98 L242.52,100.98 Z" fill="#5aa0c8" fill-opacity="0.34"/>
+<path d="M407.51,72 L530.83,72 C541.83,72 541.83,72 552.83,72 L552.83,78.44 C541.83,78.44 541.83,78.44 530.83,78.44 L530.83,78.44 L407.51,78.44 Z" fill="#1f8a6a" fill-opacity="0.34"/>
+<path d="M407.51,78.44 L530.83,78.44 C541.83,78.44 541.83,116 552.83,116 L552.83,119.22 C541.83,119.22 541.83,81.66 530.83,81.66 L530.83,81.66 L407.51,81.66 Z" fill="#d9a21b" fill-opacity="0.34"/>
+<path d="M407.51,81.66 L530.83,81.66 C541.83,81.66 541.83,160 552.83,160 L552.83,163.22 C541.83,163.22 541.83,84.88 530.83,84.88 L530.83,84.88 L407.51,84.88 Z" fill="#6b7a8d" fill-opacity="0.34"/>
+<path d="M407.51,84.88 L530.83,84.88 C541.83,84.88 541.83,204 552.83,204 L552.83,207.22 C541.83,207.22 541.83,88.1 530.83,88.1 L530.83,88.1 L407.51,88.1 Z" fill="#5aa0c8" fill-opacity="0.34"/>
 <rect x="16" y="72" width="14" height="190" fill="#2f5d8a" rx="2"/>
-<rect x="90.24" y="72" width="14" height="106.27" fill="#2f5d8a" rx="2"/>
-<rect x="90.24" y="188.27" width="14" height="80.51" fill="#9aa5b1" rx="2"/>
-<rect x="90.24" y="278.78" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
-<rect x="238.24" y="72" width="14" height="28.98" fill="#2f5d8a" rx="2"/>
-<rect x="238.24" y="116" width="14" height="12.88" fill="#c4553a" rx="2"/>
-<rect x="238.24" y="160" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
-<rect x="238.24" y="204" width="14" height="28.98" fill="#b7aea3" rx="2"/>
-<rect x="238.24" y="248" width="14" height="3.22" fill="#9aa5b1" rx="2"/>
-<rect x="238.24" y="292" width="14" height="28.98" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
-<rect x="404.49" y="72" width="14" height="16.1" fill="#2f5d8a" rx="2"/>
-<rect x="404.49" y="116" width="14" height="9.66" fill="#c4553a" rx="2"/>
-<rect x="404.49" y="160" width="14" height="3.22" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
-<rect x="565.49" y="72" width="14" height="6.44" fill="#1f8a6a" rx="2"/>
-<rect x="565.49" y="116" width="14" height="3.22" fill="#d9a21b" rx="2"/>
-<rect x="565.49" y="160" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
-<rect x="565.49" y="204" width="14" height="3.22" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
-<rect class="halo" data-node="found" x="13" y="46" width="64.24" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<rect x="83.24" y="72" width="14" height="106.27" fill="#2f5d8a" rx="2"/>
+<rect x="83.24" y="188.27" width="14" height="80.51" fill="#9aa5b1" rx="2"/>
+<rect x="83.24" y="278.78" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
+<rect x="228.52" y="72" width="14" height="28.98" fill="#2f5d8a" rx="2"/>
+<rect x="228.52" y="116" width="14" height="12.88" fill="#c4553a" rx="2"/>
+<rect x="228.52" y="160" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
+<rect x="228.52" y="204" width="14" height="28.98" fill="#b7aea3" rx="2"/>
+<rect x="228.52" y="248" width="14" height="3.22" fill="#9aa5b1" rx="2"/>
+<rect x="228.52" y="292" width="14" height="28.98" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
+<rect x="393.51" y="72" width="14" height="16.1" fill="#2f5d8a" rx="2"/>
+<rect x="393.51" y="116" width="14" height="9.66" fill="#c4553a" rx="2"/>
+<rect x="393.51" y="160" width="14" height="3.22" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
+<rect x="552.83" y="72" width="14" height="6.44" fill="#1f8a6a" rx="2"/>
+<rect x="552.83" y="116" width="14" height="3.22" fill="#d9a21b" rx="2"/>
+<rect x="552.83" y="160" width="14" height="3.22" fill="#6b7a8d" rx="2"/>
+<rect x="552.83" y="204" width="14" height="3.22" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
+<rect class="halo" data-node="found" x="13.5" y="46" width="63.24" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
 <text x="16" y="61.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Found <tspan font-weight="700">59</tspan></text>
-<rect class="halo" data-node="applied" x="87.24" y="30" width="78.8" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="90.24" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Applied <tspan font-weight="700">33</tspan></text>
-<text x="90.24" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">56% of found</text>
-<rect class="halo" data-node="not-applied" x="108.24" y="209.53" width="97" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="111.24" y="224.03" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Not applied <tspan font-weight="700">25</tspan></text>
-<text x="111.24" y="240.03" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">skip or queue</text>
-<rect class="halo" data-node="x0-withdrew" x="108.24" y="277.78" width="92.25" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="111.24" y="292.28" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
-<text x="111.24" y="308.28" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
-<rect class="halo" data-node="interview" x="235.24" y="30" width="100.64" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="238.24" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Interviewed <tspan font-weight="700">9</tspan></text>
-<text x="238.24" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">27% of applied</text>
-<rect class="halo" data-node="x1-not-selected" x="256.24" y="115" width="110" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="259.24" y="129.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✕ Not selected <tspan font-weight="700">4</tspan></text>
-<text x="259.24" y="145.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">before interview</text>
-<rect class="halo" data-node="x1-withdrew" x="256.24" y="159" width="92.25" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="259.24" y="173.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
-<text x="259.24" y="189.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
-<rect class="halo" data-node="x1-ghosted" x="256.24" y="203" width="98" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="259.24" y="217.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Ghosted <tspan font-weight="700">9</tspan></text>
-<text x="259.24" y="233.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">no further reply</text>
-<rect class="halo" data-node="x1-closed" x="256.24" y="247" width="115.25" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="259.24" y="261.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Closed <tspan font-weight="700">1</tspan></text>
-<text x="259.24" y="277.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">no outcome recorded</text>
-<rect class="halo" data-node="x1-active" x="256.24" y="295.49" width="77.5" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="259.24" y="310.99" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">9</tspan></text>
-<rect class="halo" data-node="offer" x="401.49" y="30" width="109.5" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="404.49" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Offer <tspan font-weight="700">5</tspan></text>
-<text x="404.49" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">56% of interviewed</text>
-<rect class="halo" data-node="x2-not-selected" x="422.49" y="115" width="110" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="425.49" y="129.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✕ Not selected <tspan font-weight="700">3</tspan></text>
-<text x="425.49" y="145.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">after interview</text>
-<rect class="halo" data-node="x2-active" x="422.49" y="159" width="77.5" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="425.49" y="174.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">1</tspan></text>
-<rect class="halo" data-node="x3-accepted" x="583.49" y="71" width="123" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="586.49" y="86.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✓ Offer accepted <tspan font-weight="700">2</tspan></text>
-<rect class="halo" data-node="x3-declined" x="583.49" y="115" width="123" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="586.49" y="130.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">↩ Offer declined <tspan font-weight="700">1</tspan></text>
-<rect class="halo" data-node="x3-withdrew" x="583.49" y="159" width="92.25" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="586.49" y="173.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
-<text x="586.49" y="189.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
-<rect class="halo" data-node="x3-active" x="583.49" y="203" width="84" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
-<text x="586.49" y="218.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Open offer <tspan font-weight="700">1</tspan></text>
+<rect class="halo" data-node="applied" x="80.74" y="30" width="79.52" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="83.24" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Applied <tspan font-weight="700">33</tspan></text>
+<text x="83.24" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">56% of found</text>
+<rect class="halo" data-node="not-applied" x="100.74" y="209.53" width="103.28" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="103.24" y="224.03" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Not applied <tspan font-weight="700">25</tspan></text>
+<text x="103.24" y="240.03" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">skip or queue</text>
+<rect class="halo" data-node="x0-withdrew" x="100.74" y="277.78" width="98.15" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="103.24" y="292.28" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
+<text x="103.24" y="308.28" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
+<rect class="halo" data-node="interview" x="226.02" y="30" width="99.64" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="228.52" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Interviewed <tspan font-weight="700">9</tspan></text>
+<text x="228.52" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">27% of applied</text>
+<rect class="halo" data-node="x1-not-selected" x="246.02" y="115" width="117.32" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="248.52" y="129.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✕ Not selected <tspan font-weight="700">4</tspan></text>
+<text x="248.52" y="145.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">before interview</text>
+<rect class="halo" data-node="x1-withdrew" x="246.02" y="159" width="98.15" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="248.52" y="173.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
+<text x="248.52" y="189.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
+<rect class="halo" data-node="x1-ghosted" x="246.02" y="203" width="104.36" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="248.52" y="217.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Ghosted <tspan font-weight="700">9</tspan></text>
+<text x="248.52" y="233.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">no further reply</text>
+<rect class="halo" data-node="x1-closed" x="246.02" y="247" width="122.99" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="248.52" y="261.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Closed <tspan font-weight="700">1</tspan></text>
+<text x="248.52" y="277.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">no outcome recorded</text>
+<rect class="halo" data-node="x1-active" x="246.02" y="295.49" width="82.22" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="248.52" y="310.99" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">9</tspan></text>
+<rect class="halo" data-node="offer" x="391.01" y="30" width="116.78" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="393.51" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Offer <tspan font-weight="700">5</tspan></text>
+<text x="393.51" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">56% of interviewed</text>
+<rect class="halo" data-node="x2-not-selected" x="411.01" y="115" width="117.32" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="413.51" y="129.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✕ Not selected <tspan font-weight="700">3</tspan></text>
+<text x="413.51" y="145.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">after interview</text>
+<rect class="halo" data-node="x2-active" x="411.01" y="159" width="82.22" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="413.51" y="174.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">1</tspan></text>
+<rect class="halo" data-node="x3-accepted" x="570.33" y="71" width="131.36" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="572.83" y="86.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">✓ Offer accepted <tspan font-weight="700">2</tspan></text>
+<rect class="halo" data-node="x3-declined" x="570.33" y="115" width="131.36" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="572.83" y="130.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">↩ Offer declined <tspan font-weight="700">1</tspan></text>
+<rect class="halo" data-node="x3-withdrew" x="570.33" y="159" width="98.15" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="572.83" y="173.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
+<text x="572.83" y="189.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">you stepped out</text>
+<rect class="halo" data-node="x3-active" x="570.33" y="203" width="89.24" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="572.83" y="218.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Open offer <tspan font-weight="700">1</tspan></text>
 </svg>

@@ -230,9 +230,9 @@ BUDGET = 190.0          # pixel height of the Found column
 MIN_H = 3.0
 SLOT_MIN = 34.0         # room for a two-line label
 GAP = 10.0              # vertical gap between stacked nodes
-LABEL_PAD = 7.0         # node edge -> label text
-HALO = 3.0              # halo box padding around the text
-CURVE = 30.0            # horizontal room for the bands to bend, after the lane
+LABEL_PAD = 6.0         # node edge -> label text
+HALO = 2.5              # halo box padding around the text
+CURVE = 22.0            # horizontal room for the bands to bend, after the lane
 RIGHT = 16.0
 LINE1, LINE2 = 13.0, 11.5
 BOX_H1, BOX_H2 = 20.0, 36.0          # halo box height: one line / two lines
@@ -245,7 +245,7 @@ def _f(v: float) -> str:
 
 def _tw(text: str, size: float, bold: bool = False) -> float:
     """Conservative text width (an overestimate for Inter, Segoe UI, Helvetica and Arial)."""
-    return len(text) * size * (0.56 if bold else 0.5)
+    return len(text) * size * (0.56 if bold else 0.54)
 
 
 def _line1(n: Node) -> str:
@@ -275,7 +275,7 @@ def layout(nodes: list[Node]) -> float:
         for m in members:
             m.x = x
         # a column needs its lane (exit labels) or, at least, room for its header
-        x += max(NODE_W + LABEL_PAD + lane[col] + CURVE, head + 10.0)
+        x += max(NODE_W + LABEL_PAD + lane[col] + CURVE, head + 4.0)
         for m in members:
             m.lane = (LABEL_PAD + lane[col]) if lane[col] else 0.0
     bottom = TOP
