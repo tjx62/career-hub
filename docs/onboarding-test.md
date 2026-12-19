@@ -7,6 +7,7 @@ folder holding the clone) and `<repo>` (the repo being cloned; a friend clones t
 - Setup: fresh clone of commit `d76125c` into an empty folder, fresh venv, `pip install -r requirements.txt`
   (Python 3.14 on Linux/WSL), temporary `HOME`, `CAREER_STATE_DIR=<home>/.career-state`, no global git
   config (so git has no identity, as on a brand-new machine). Nothing of the maintainer's leaked in.
+- Not echoed below: `cd career-hub` after the clone, and the `export CAREER_VAULT="$HOME/Career"` / `export CAREER_STATE_DIR="$HOME/.career-state"` lines of step 2 (the `echo` shows their values); all later commands ran from the clone with the venv active.
 - Every command is fictional-data only; no network was used after `pip install`.
 - Result: every command succeeded except one deliberate stop: `backup --init` refuses until git has an
   identity and prints the fix (`[exit 1]` below); after running the printed fix it passed.
