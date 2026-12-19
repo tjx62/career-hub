@@ -233,6 +233,7 @@ class Round2(Base):
         with self.assertRaises(backup.BackupError):
             backup.run_backup(v, push=False)
 
+    @unittest.skipIf(os.name == "nt", "needs a case-sensitive FS: example vault has Jobs/, test adds jobs/")
     def test_G03_deleted_raw_tracker_in_history_blocks_backup(self):
         v = self.vault()
         backup.init_repo(v)

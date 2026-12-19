@@ -38,7 +38,7 @@ class MigrateCase(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         self.addCleanup(self._td.cleanup)
-        t = Path(self._td.name)
+        t = Path(self._td.name).resolve()  # expand Windows 8.3 short names (RUNNER~1)
         self.ws = t / "ws"
         shutil.copytree(EXAMPLE, self.ws)
         # extra fixture bits: state json, evidence, canary, offers, unknown folder, legacy script
