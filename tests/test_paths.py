@@ -57,7 +57,11 @@ class HomeLayoutTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.tmp / "st")}):
             self.assertEqual(paths.default_state_dir(), self.tmp / "st")
             self.assertEqual(paths.as_home(make_vault(self.tmp / "V")).evidence_dir,
-                             self.tmp / "st" / "jd-evidence")
+                             paths.as_home(self.tmp / "V").evidence_dir)
+            self.assertEqual(paths.as_home(self.tmp / "V").evidence_dir.name, "jd-evidence")
+            self.assertTrue(str(paths.as_home(self.tmp / "V").evidence_dir).startswith(str(self.tmp / "st")))
+            w = make_vault(self.tmp / "W")
+            self.assertNotEqual(paths.as_home(w).evidence_dir, paths.as_home(self.tmp / "V").evidence_dir)
 
     def test_config_merge_local_wins(self):
         v = make_vault(self.tmp / "V")
@@ -153,12 +157,12 @@ class ConflictScanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             v = Path(td)
             for rel in ["Career Hub - LAPTOP-AB1.md", "Jobs/J-042 Role - LAPTOP-AB1.md",
-                        "Resume/tailored/_x (1).md", "Jobs/J-001 Fine.md",
+                        "Resume/tailored/_x (1).md", "Jobs/J-001 Fine.md", ".career/canary-phrases (1).txt",
                         ".obsidian/plugins/a - B-C.md", ".git/x (1).md"]:
                 f = v / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("x")
-            got = [p.relative_to(v).as_posix() for p in
-                   paths.find_conflict_copies(v, vs.is_conflict_copy)]
-            self.assertEqual(got, ["Career Hub - LAPTOP-AB1.md", "Jobs/J-042 Role - LAPTOP-AB1.md",
+            got = sorted(p.relative_to(v).as_posix() for p in
+                         paths.find_conflict_copies(v, vs.is_conflict_copy))
+            self.assertEqual(got, [".career/canary-phrases (1).txt", "Career Hub - LAPTOP-AB1.md", "Jobs/J-042 Role - LAPTOP-AB1.md",
                                    "Resume/tailored/_x (1).md"])
 
 

@@ -18,6 +18,7 @@ $CAREER_VAULT, deprecated $CAREER_HOME, then walk up from the CWD for a `.career
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import tomllib
@@ -25,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DURABLE_DIR = ".career"
+CONFLICT_EXTS = (".md", ".base", ".toml", ".txt", ".json")
 SKIP_DIRS = {".git", ".obsidian", ".trash"}
 
 
@@ -84,7 +86,11 @@ class Home:
 
     @property
     def evidence_dir(self) -> Path:
-        return self.state_dir / "jd-evidence"
+        if not self.is_vault:
+            return self.state_dir / "jd-evidence"
+        # one state dir serves every vault on the machine: namespace per-vault state
+        vid = hashlib.sha256(str(self.root.resolve()).encode("utf-8")).hexdigest()[:10]
+        return self.state_dir / "vaults" / vid / "jd-evidence"
 
     @property
     def tracker_file(self) -> Path:
@@ -152,6 +158,6 @@ def find_conflict_copies(root: Path, is_conflict) -> list[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for fn in sorted(filenames):
-            if fn.endswith((".md", ".base")) and is_conflict(Path(fn)):
+            if fn.endswith(CONFLICT_EXTS) and is_conflict(Path(fn)):
                 out.append(Path(dirpath) / fn)
     return out
