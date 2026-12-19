@@ -1,0 +1,236 @@
+"""Vault backup (P7): the Career vault is its own private git repo.
+
+`career backup` commits everything the vault's .gitignore allows and, when a remote is
+configured, pushes the current branch to it. Engine write commands call `auto_commit` so the
+history follows every write batch. Rules:
+
+- the vault must be a git repo ROOT (its own `.git`); a parent repo is never used
+- fail closed without the allowlist `.gitignore` (templates/vault/.gitignore), and refuse if a
+  never-back-up file (comp floor, offers, agent/ingest state) is ever tracked
+- never force-push: no `--force`, no `+refspec`; a rejected push is reported, not retried
+- `auto_commit` never raises and never blocks a command; it never pushes unless
+  `[backup] auto_push = true` in `.career/config.toml`
+- config (`.career/config.toml`): `[backup] auto_commit = true`, `auto_push = false`,
+  `remote = "origin"`; no remote configured means a local-history-only backup
+"""
+from __future__ import annotations
+
+import fnmatch
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+TEMPLATE_GITIGNORE = Path(__file__).resolve().parent.parent / "templates" / "vault" / ".gitignore"
+# Backstop on top of .gitignore: a tracked file matching one of these aborts the backup.
+FORBIDDEN_GLOBS = ("career.toml", "*-state.json", ".vault-sync.json", "Private/*", "private/*",
+                   "Offers/*", "offers/*", "*/jd-evidence/*", "jd-evidence/*")
+GIT_TIMEOUT = 120
+
+
+class BackupError(Exception):
+    pass
+
+
+@dataclass
+class Result:
+    lines: list[str] = field(default_factory=list)
+    committed: bool = False
+    pushed: bool = False
+    ok: bool = True
+
+
+def _git(vault: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    # a stray GIT_DIR/GIT_WORK_TREE must never redirect the backup to another repo
+    redirect = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES"}
+    env = {k: v for k, v in os.environ.items() if k not in redirect}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        cp = subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", env=env, timeout=GIT_TIMEOUT)
+    except FileNotFoundError:
+        raise BackupError("git is not installed or not on PATH") from None
+    except subprocess.TimeoutExpired:
+        raise BackupError(f"git {args[0]} timed out") from None
+    if check and cp.returncode != 0:
+        raise BackupError(f"git {args[0]} failed: {(cp.stderr or cp.stdout).strip()}")
+    return cp
+
+
+def is_repo_root(vault: Path) -> bool:
+    return (vault / ".git").exists()
+
+
+def load_settings(vault: Path) -> dict:
+    import tomllib
+    cfg = vault / ".career" / "config.toml"
+    try:
+        data = tomllib.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    b = data.get("backup", {}) if isinstance(data.get("backup"), dict) else {}
+    return {"auto_commit": bool(b.get("auto_commit", True)),
+            "auto_push": bool(b.get("auto_push", False)),
+            "remote": b.get("remote") or None}
+
+
+def init_repo(vault: Path, write: bool = True) -> list[str]:
+    """git init inside the vault + install the allowlist .gitignore. Never adds a remote."""
+    out = []
+    if is_repo_root(vault):
+        out.append("already a git repo (nothing to init)")
+    else:
+        out.append("git init" + ("" if write else " (dry-run)"))
+        if write:
+            _git(vault, "init", "-q")
+    gi = vault / ".gitignore"
+    if gi.exists():
+        out.append(".gitignore: kept as is")
+    else:
+        if not TEMPLATE_GITIGNORE.exists():
+            raise BackupError("template .gitignore missing from the engine")
+        out.append(".gitignore: install allowlist template" + ("" if write else " (dry-run)"))
+        if write:
+            shutil.copyfile(TEMPLATE_GITIGNORE, gi)
+    out.append("remote: none added; add your PRIVATE remote yourself "
+               "(git remote add origin <url>)")
+    return out
+
+
+PROBE_IGNORED = ("career.toml", "nested/career.toml", "Offers/o.md", "nested/Offers/o.md",
+                 "Private/p.md", ".career/ingest-state.json", ".career/ats-board-state.json",
+                 "jd-evidence/J-001/flags.json", "Resume/out/r.md", "Resume/out/r.pdf",
+                 ".obsidian/workspace.json", ".career/migration/x/manifest.json",
+                 "unlisted.json", "secrets.txt", "x.docx")
+PROBE_KEPT = ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", ".career/schema.json",
+              "Reports/pipeline-all.svg")
+
+
+def _unfinished_op(vault: Path) -> str | None:
+    for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+        loc = _git(vault, "rev-parse", "--git-path", n, check=False).stdout.strip()
+        if loc and (vault / loc).exists():   # works for worktrees / gitfile layouts too
+            return n
+    if _git(vault, "ls-files", "-u").stdout.strip():
+        return "unmerged paths"
+    return None
+
+
+FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "locks"}
+
+
+def _forbidden(path: str) -> bool:
+    """Backstop on top of .gitignore, at any nesting depth."""
+    parts = Path(path).parts
+    if any(p.lower() in FORBIDDEN_DIRS for p in parts[:-1]):
+        return True
+    if path.startswith(".career/migration/"):
+        return True
+    return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(parts[-1], g) for g in FORBIDDEN_GLOBS)
+
+
+def _preflight(vault: Path) -> None:
+    if not is_repo_root(vault):
+        raise BackupError("the vault is not its own git repo (no .git in it); "
+                          "run `career backup --init` first")
+    if not (vault / ".gitignore").exists():
+        raise BackupError("the vault has no .gitignore allowlist; refusing to back up "
+                          "(run `career backup --init`)")
+    op = _unfinished_op(vault)
+    if op:
+        raise BackupError(f"unfinished git operation ({op}); resolve it first, then back up")
+    # the existing .gitignore must really be the allowlist, not just any file
+    for rel in PROBE_IGNORED:
+        if _git(vault, "check-ignore", "-q", "--no-index", rel, check=False).returncode != 0:
+            raise BackupError(f".gitignore does not ignore '{rel}'; it is not the allowlist "
+                              "template (templates/vault/.gitignore); fix it before backing up")
+    for rel in PROBE_KEPT:
+        if _git(vault, "check-ignore", "-q", "--no-index", rel, check=False).returncode == 0:
+            raise BackupError(f".gitignore would ignore '{rel}'; it is not the allowlist template")
+    # what is tracked now AND everything already in history (it would be pushed)
+    seen = _git(vault, "ls-files", "-z").stdout.split("\0")
+    hist = _git(vault, "log", "--format=", "--name-only", "-z", "HEAD", check=False)
+    seen += hist.stdout.split("\0") if hist.returncode == 0 else []
+    for f in sorted({f.strip("\n") for f in seen if f.strip("\n")}):
+        if _forbidden(f):
+            raise BackupError(f"'{f}' is in this repo's tracked files or history but must never "
+                              "be backed up; removing it from the index is not enough, because "
+                              "history is pushed. Rewrite history or start a fresh repo")
+
+
+def _remote(vault: Path, settings: dict) -> str | None:
+    remotes = _git(vault, "remote").stdout.split()
+    want = settings["remote"]
+    if want:
+        return want if want in remotes else None
+    return "origin" if "origin" in remotes else (remotes[0] if len(remotes) == 1 else None)
+
+
+def _commit(vault: Path, message: str, write: bool, res: Result) -> None:
+    if not write:
+        pending = [l for l in _git(vault, "status", "--porcelain").stdout.splitlines() if l]
+        res.lines.append(f"{len(pending)} changed file(s) would be committed (dry-run)")
+        return
+    _git(vault, "add", "-A")
+    staged = _git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
+    for f in filter(None, staged):   # re-check what is about to enter history
+        if _forbidden(f):
+            _git(vault, "reset", "-q")
+            raise BackupError(f"'{f}' was staged but must never be backed up")
+    if not any(staged):
+        res.lines.append("nothing to commit (vault matches the last backup)")
+        return
+    _git(vault, "commit", "-q", "-m", message)
+    res.committed = True
+    res.lines.append(f"committed {len([s for s in staged if s])} file(s): {message}")
+
+
+def _push(vault: Path, settings: dict, write: bool, res: Result) -> None:
+    remote = _remote(vault, settings)
+    if remote is None:
+        res.lines.append("push: skipped (no remote configured; history is local only)")
+        return
+    if not write:
+        res.lines.append(f"push: would push the current branch to '{remote}' (dry-run)")
+        return
+    # plain push of HEAD: git itself rejects a non-fast-forward; we never force
+    cp = _git(vault, "push", "-u", remote, "HEAD", check=False)
+    if cp.returncode == 0:
+        res.pushed = True
+        res.lines.append(f"pushed to '{remote}'")
+    else:
+        res.ok = False
+        res.lines.append(f"push to '{remote}' FAILED (not forced): {(cp.stderr or cp.stdout).strip()}")
+        res.lines.append("if the remote has newer commits (e.g. from the phone), pull them "
+                         "first (git pull, or Obsidian Git: Pull), then run backup again")
+
+
+def run_backup(vault: Path, write: bool = True, push: bool = True,
+               message: str = "career: backup") -> Result:
+    res = Result()
+    _preflight(vault)
+    _commit(vault, message, write, res)
+    if push:
+        _push(vault, load_settings(vault), write, res)
+    return res
+
+
+def auto_commit(vault: Path | None, message: str) -> None:
+    """Commit after an engine write batch. Silent no-op unless the vault is a repo; never raises."""
+    try:
+        if vault is None or not is_repo_root(Path(vault)):
+            return
+        vault = Path(vault)
+        s = load_settings(vault)
+        if not s["auto_commit"]:
+            return
+        res = run_backup(vault, write=True, push=s["auto_push"], message=message)
+        for line in res.lines:
+            if res.committed or not res.ok:
+                print(f"backup: {line}")
+    except BackupError as e:
+        print(f"backup: skipped ({e})")
+    except Exception as e:  # a backup problem must never fail the command that already wrote
+        print(f"backup: skipped ({type(e).__name__}: {e})")

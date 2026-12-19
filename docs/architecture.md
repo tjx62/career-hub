@@ -1,56 +1,71 @@
 # Architecture — career-hub
 
-Two trees, **never co-located**: every consumer's `git pull` never touches their data, and
-the publishing tool (git in this repo) has no read path to the private workspace. A
-gitignore-only split fails open — one `git add -f` publishes everything — so the physical
-split is the control.
+Two repos, **never co-located**: this public engine repo, and your private vault repo.
+Every consumer's `git pull` of the engine never touches their data, and the engine repo
+has no read path to the vault. A gitignore-only split fails open — one `git add -f`
+publishes everything — so the physical split is the control. Inside the vault, a second
+allowlist `.gitignore` keeps the comp floor, offers and agent state out of even the
+private remote.
 
 ```mermaid
 flowchart LR
-  subgraph GH["GitHub: this repo (zero personal data)"]
+  subgraph GH["GitHub (public): this repo, zero personal data"]
     R["engine/ · templates/ · docs/ · examples/ (fictional persona) · tests/"]
   end
-  subgraph LOCAL["Local disk (not cloud-synced)"]
+  subgraph LOCAL["Local disk (not in a file-sync folder)"]
     E["career.py CLI"]
-    W["private workspace: resume-source + tracker + intake + career.toml (local git, no remote)"]
+    V["Career vault = private git repo: Jobs/ one note per job · Resume/ · Companies/ · hubs · .career/"]
+    S["state dir: comp floor, ingest + board state, sync ledger, JD evidence, locks"]
   end
-  subgraph V["Obsidian vault (cloud-synced)"]
-    H["hub notes (user-owned)"]
-    G["generated mirrors (engine-owned, hash-stamped)"]
-    C["Companies notes: user prose + managed record block"]
-  end
-  OTHERS["other users: their own workspace + vault"]
+  PR["GitHub (private): vault remote = backup + sync"]
+  PH["phone: Obsidian Git"]
+  OTHERS["other users: their own vault"]
   USER(["you"])
 
   R -->|clone / git pull| E
   USER -->|find: add| E
-  E -->|writes rows| W
-  USER -->|apply: compose J-xxx| E
-  E -->|docx/pdf + pypdf gate| W
-  USER -->|submits on the employer ATS| ATS["employer ATS"]
-  E -->|track: sync-vault, one-way| G
-  E -->|managed block only| C
-  H -->|read-only: tiers, never_work_for| E
+  E -->|one note per write| V
+  E -->|never in the vault| S
+  USER -->|edit in Obsidian| V
+  E -->|compose: docx/pdf + pypdf gate| V
+  E -->|"backup: commit, push (never forced)"| PR
+  V <-->|git| PR
+  PR <-->|Obsidian Git| PH
   GH -->|clone / fork| OTHERS
 ```
 
-## Ownership classes in the vault
+## The vault
 
-Declared in frontmatter:
+Each job is `Jobs/J-### Company - Role.md`: front matter (status, reached, outcome, found,
+applied, updated, url, comp, lane, …) plus a free-prose body. One write touches one small
+file, atomically, with a revision check (`engine/jobnote.py`). `Jobs/Jobs.base` is the live
+table view. The Pipeline Sankey and KPI row are deterministic SVGs (`engine/report.py`)
+written to `Reports/` and embedded in the dashboard.
 
-- `owner: generated` — Dashboard, Job Pipeline, Ingest Log. Engine-rendered; the ledger
-  records their hashes; a hand edit is skipped and reported, never clobbered.
-- `owner: user` — the four hub notes, Career Settings, and Companies prose. Seeded once;
-  no tool writes them afterwards. The one exception: a Companies note's
-  `<!-- career-hub:begin application-record -->` managed block.
+Ownership classes, declared in frontmatter:
 
-## Sync rules
+- `owner: generated` — Career Dashboard, Ingest Log. Engine-rendered; the ledger (in the
+  state dir) records their hashes; a hand edit is skipped and reported, never clobbered.
+- `owner: user` — hub notes, Career Settings, Companies prose, job notes, Resume files.
+  Seeded once; the engine edits only named job properties (front-matter surgery) and,
+  in Companies notes, the `<!-- career-hub:begin application-record -->` managed block.
 
-- One-way: workspace → vault. The vault is never canonical for tracked state.
-- Dry-run by default; `--write` applies; the footer carries `tracker sha256:<12 hex>` so
-  staleness is provable, not guessed.
-- Redaction backstop on every rendered line (emails, phones, absolute paths).
-- OneDrive conflict copies (`Name - HOSTNAME.md`, `Name (n).md`) are reported for manual merge.
+## Backup and sync rules
+
+- The vault root holds its own `.git`; `career backup --init` creates it and installs the
+  allowlist `.gitignore`. The remote is yours to add and must be private.
+- Engine write commands (`add`, `status`, `outcome`, `sync-vault --write`, `report
+  --write`, `check-jd --write`, `migrate --write`/`--undo`) commit after the batch when the vault is a repo
+  (`[backup] auto_commit`, default on). `career backup` commits anything else (hand edits
+  from Obsidian) and pushes if a remote is configured. Pushes are never forced; a
+  rejected push is reported and you pull/merge first.
+- Phones use the Obsidian Git plugin against the same remote.
+- Dry-run by default for `sync-vault`, `report`, `migrate`; generated notes carry a hash
+  of `Jobs/` so staleness is provable (`check` exits 3), not guessed.
+- Redaction backstop on every generated line (emails, phones, absolute paths); text you
+  type into notes is stored as written.
+- `check` scans the whole vault tree for stray conflict copies; `sync-vault` refuses
+  duplicate job ids.
 
 ## Posting hygiene firewall (trust boundary)
 
@@ -63,8 +78,9 @@ content screen (AI-address, "include/mention phrase" inserts, ignore-instruction
 exfil-shaped text — exfil only counts on hidden runs). Severity is technique × content:
 hidden + directive-shaped = high; visible policy statements ("please don't use AI") are
 informational context on the same report, not findings. Results are recorded —
-`--write` saves `jobs/jd-evidence/<jid>/` (raw, visible/hidden splits, `flags.json`,
-`flags.md`) in the workspace and quarantines phrases to `jobs/canary-phrases.txt`, which
+`--write` saves `jd-evidence/<jid>/` (raw, visible/hidden splits, `flags.json`,
+`flags.md`) in the local state dir (never in the vault) and quarantines phrases to
+`.career/canary-phrases.txt` (the vault, so every machine has the guard), which
 `compose` enforces read-only (a quarantined phrase can never reach composed output).
 A flagged verdict never edits or sanitizes anything: it routes the application to the
 Truthful-AI rule (hand-write). Exit codes `0` clean / `4` flagged / `1` unverified —
@@ -75,6 +91,6 @@ employer content block; `<script>`/`<style>` payloads are app code and are never
 
 `career.py compose` reads the resume headline name from the source's `@block name` block —
 the engine holds no person. Lanes are a filename convention
-(`resume/tailored/_<lane>.md`, then `resume/tailored/<lane>.md`), and output naming lives
+(`Resume/tailored/_<lane>.md`, then `Resume/tailored/<lane>.md`), and output naming lives
 in each pick list's `output:` key. There is no packaging: the entry point is
 `python career.py …` from a clone.
