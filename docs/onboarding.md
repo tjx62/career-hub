@@ -56,7 +56,7 @@ Open `Resume/out/Alex_Example_Cloud_Security.pdf` — that is the recruiter's vi
 ## 4 · Add a (fictional) posting
 
 ```bash
-python career.py add --company "Meridian Logistics" --role "Senior Cloud Security Engineer" --comp "$170-195K" --lane security --url "https://gh.example.com/meridian/sec-31"
+python career.py add --company "Meridian Logistics" --role "Senior Cloud Security Engineer" --comp '$170-195K' --lane security --url "https://gh.example.com/meridian/sec-31"
 ```
 
 Expected:
@@ -79,22 +79,23 @@ text) inside the employer-authored block, and *cannot* be fooled by a failed fet
 (exit `1 unverified`, never clean):
 
 ```bash
-python career.py check-jd "https://gh.example.com/meridian/sec-31" --jid J-025 --write
+python career.py check-jd "https://boards.greenhouse.io/<company>/jobs/<id>" --jid J-025 --write
+# offline: save the posting page, then   python career.py check-jd --file posting.html --jid J-025 --write
 ```
 
 Expected:
 
 ```
-source: gh.example.com/meridian/sec-31 (greenhouse) sha256:<prefix>
+source: boards.greenhouse.io/<company>/jobs/<id> (greenhouse) sha256:<prefix>
 scope: greenhouse div#content
 verdict: clean
 policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)
 ```
 
 Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch). A
-`flagged` verdict with `--write` saves `jd-evidence/<jid>/` (raw HTML, visible/hidden
-text splits, `flags.json`, human-readable `flags.md`) in the local state dir (never in the
-vault) and appends quarantined canary phrases to `.career/canary-phrases.txt`, which the
+`flagged` verdict with `--write` saves `<state dir>/vaults/<vault id>/jd-evidence/<jid>/`
+(raw page as `raw.html`/`raw.pdf`, visible/hidden text splits, `flags.json`, human-readable
+`flags.md`; `--jid` must look like `J-042`) in the local state dir (never in the vault) and appends quarantined canary phrases to `.career/canary-phrases.txt`, which the
 composer checks as a read-only guard:
 a quarantined phrase can never reach composed output. If a hidden directive-shaped phrase
 is flagged, follow the Truthful-AI rule at the top of this doc.
@@ -150,8 +151,12 @@ conflict copies; `sync-vault` refuses to run on duplicate job ids.)
    `compose` until the PDF reads right.
 4. Edit `Career Settings.md` (tiers, never-work-for) — a malformed file aborts the engine
    rather than ever resurfacing an excluded employer.
-5. Put your comp floor in `<state dir>/career.toml` (`[filters] comp_floor = 150`), never
-   in the vault.
+5. Put your comp floor in `<state dir>/career.toml`, never in the vault:
+
+   ```toml
+   [filters]
+   comp_floor = 150
+   ```
 6. Generate the dashboard: `python career.py sync-vault --write`, then open
    `Career Dashboard.md` in Obsidian.
 
@@ -187,4 +192,11 @@ manually. Your data is outside this repo, so `git pull` never conflicts.
 
 `career migrate --from <old workspace> --to <new vault>` (dry-run by default; read its
 plan, then `--write`; `--undo <timestamp>` reverses a run) converts the old tracker table
-into job notes and copies resume files; it never modifies the old workspace.
+into job notes and copies resume files; it never modifies the old workspace. It refuses
+(`--write` exits 2, nothing written) while any `[ERROR]` line is shown: a tracker row it cannot
+read, a stranded or mis-ordered table, an unreadable note already in the vault. After `--write`:
+copy your `Career Settings.md` into the new vault (migrate does not create it, and `add` /
+`check` / `sync-vault` refuse to run without it), and if you gave `--state-dir`, export
+`CAREER_STATE_DIR` to the same folder everywhere (cron jobs and agents too), or the floor, ledger,
+evidence and agent state will not be found. Sensitive-looking resume files (negotiation, offer,
+evidence...) are listed, not copied: move them to the state dir by hand.

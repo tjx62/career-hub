@@ -21,6 +21,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -35,6 +36,7 @@ from pathlib import Path
 from engine import jobnote, schema
 from engine.paths import Home
 from engine.tracker import URL_RE, Row, parse_tracker
+from engine import vault_sync
 from engine.vault_sync import comp_max_k
 
 MIG_DIR = Path(".career") / "migration"
@@ -42,6 +44,9 @@ REVIEW_NAME = "Review - Backfill.md"
 SKIP_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".py", ".pyc"}      # legacy scripts: reported, not copied
 STATE_JSON_GLOB = "*.json"
+_SENSITIVE = re.compile(r"negotiat|offer|private|evidence|salary|compensation|floor|ingest|[-_.]state\b"
+                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$", re.I)
+SHARED_CONFIG_KEYS = {"engine": ("max_pages",), "jobs": ("save_jd",)}     # the only keys the vault may hold
 STATE_TREES = ("jd-evidence", "evidence")
 MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
@@ -66,7 +71,8 @@ class Action:
     rel: str             # posix path relative to the root
     src: Path | None = None
     data: bytes | None = None
-    state: str = "create"   # create | same | differs
+    state: str = "create"   # create | replace | same | differs
+    prev: bytes | None = None   # state == "replace": the exact bytes being replaced (kept for undo)
     note: str = ""
     sha: str = ""
 
@@ -88,13 +94,44 @@ class Plan:
     review: list[tuple[str, str]] = field(default_factory=list)     # (id, why)
     found_estimated: int = 0
     note_conflicts: list[str] = field(default_factory=list)         # row changed / note edited / id clash
+    skipped: list[str] = field(default_factory=list)                # rows NOT converted (blocks --write)
+    tracker_warnings: list[str] = field(default_factory=list)       # duplicate url / same role ...
+    dest_errors: list[str] = field(default_factory=list)            # unreadable notes already in Jobs/
     unrecognised: list[str] = field(default_factory=list)
+
+    @property
+    def blockers(self) -> list[str]:
+        """Everything that makes --write refuse: a half-converted tracker must never look done."""
+        return ([f"tracker {e}" for e in self.tracker_errors] + [f"vault Jobs/ {e}" for e in self.dest_errors]
+                + [f"not converted: {e}" for e in self.skipped])
 
     def root_path(self, root: str) -> Path:
         return self.vault if root == "vault" else self.state_dir
 
     def count(self, kind: str, state: str) -> int:
         return sum(1 for a in self.actions if a.kind == kind and a.state == state)
+
+    @property
+    def replacing(self) -> list[str]:
+        return [a.rel for a in self.actions if a.state == "replace"]
+
+
+def _check_state_shape(plan: "Plan", p: Path) -> None:
+    """Agent state is copied byte for byte; flag a file the agents' contracts would not accept."""
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        plan.unrecognised.append(f"jobs/{p.name} (not valid JSON; copied as is, check it)")
+        return
+    need = {"ingest-state.json": ("processed_thread_ids", "last_run"),
+            "ats-board-state.json": ("boards", "loaded_boards", "last_run")}.get(p.name)
+    typed_ok = True
+    if p.name == "ingest-state.json" and isinstance(data, dict):
+        ids = data.get("processed_thread_ids")
+        typed_ok = isinstance(ids, dict) and all(isinstance(v, str) for v in ids.values())
+    if need and (not isinstance(data, dict) or any(k not in data for k in need) or not typed_ok):
+        plan.unrecognised.append(f"jobs/{p.name} (missing {', '.join(need)}: copied as is, "
+                                 "or has the wrong types: copied as is, the agent that owns it must accept it)")
 
 
 # ---------------------------------------------------------------- date helpers
@@ -127,8 +164,21 @@ def _first_seen_by_row(ws: Path) -> dict[str, date]:
     return out
 
 
-def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
-    """First date in text -> (date, explicit_iso). 'Dec 2' gets a year relative to ref."""
+_FOUND_LABEL = re.compile(
+    r"\b(?:found|posted|seen|discovered|added|first\s+seen|sourced)\b(?:\s+(?:on|date))?\s*[:=\-–]?\s*"
+    r"((?:\d{4}-\d{2}-\d{2})|(?:[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?))", re.I)
+
+
+def _found_text(text: str) -> str:
+    """Only a date written DIRECTLY after a 'found/posted/seen...' label (empty when none):
+    'not posted, due 2027-01-01' and 'apply by 2027-01-01' are deadlines, not discovery dates."""
+    return " ".join(m.group(1) for m in _FOUND_LABEL.finditer(text or ""))
+
+
+def _parse_date(text: str, ref: date, not_before: date | None = None) -> tuple[date | None, bool]:
+    """First date in text -> (date, explicit_iso). 'Dec 2' gets a year relative to ref; with
+    `not_before` (e.g. the found date) a yearless date that would land more than a month before it
+    moves to the next year ('Jan 2' after a December discovery)."""
     m = _ISO.search(text or "")
     if m:
         try:
@@ -148,6 +198,11 @@ def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
                 d = d.replace(year=year - 1)
             except ValueError:      # Feb 29 in a non-leap year
                 return None, False
+        if not m.group(3) and not_before is not None and d < not_before - timedelta(days=31):
+            try:
+                d = d.replace(year=d.year + 1)
+            except ValueError:
+                return None, False
         return d, bool(m.group(3))
     return None, False
 
@@ -160,7 +215,7 @@ def _row_hash(row: Row) -> str:
 
 def _blank(s: str) -> str:
     s = (s or "").strip()
-    return "" if s in ("", "—", "-", "–") else s
+    return "" if s in ("", "—", "-", "–") or s.casefold() in ("n/a", "na", "none", "tbd", "no", "not applied") else s
 
 
 def _backfill(row: Row, applied: str) -> tuple[str, str]:
@@ -204,43 +259,67 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         if u not in sightings and u != primary:
             sightings.append(u)
     refd = first_seen or tracker_day
-    found, explicit = _parse_date(row.cells[6] + " | " + notes_cell, refd)
+    # only a LABELLED date counts as the discovery date; "apply by 2027-01-01" in Next action is
+    # a deadline, not when the posting was found
+    found, explicit = _parse_date(_found_text(row.cells[6] + " | " + notes_cell), refd)
+    found_explicit = found is not None and explicit
+    if found is not None and found > date.fromisoformat(today):
+        found, explicit = None, False        # a "found" date in the future is not a discovery date
     estimated = not explicit
     weak = False
     if found is None:
         found = first_seen or tracker_day
         weak = first_seen is None      # no date in the row, no git history: only the tracker file date
-    applied_d, _ = _parse_date(_blank(row.cells[7]), refd)
+    applied_raw = _blank(row.cells[7])
+    negated = bool(re.search(r"\b(?:not|never|no|n/a)\b", applied_raw, re.I))
+    # a guessed discovery date (tracker mtime) is never a lower bound for year rollover
+    applied_d, _ = (None, False) if negated else _parse_date(
+        applied_raw, refd, not_before=found if found_explicit else None)
     applied = applied_d.isoformat() if applied_d else ""
+    leftover = ""
+    if applied_raw:       # remove only the ONE date that was read; a second date must stay visible
+        leftover = _ISO.sub(" ", applied_raw, count=1) if _ISO.search(applied_raw) else _MD.sub(" ", applied_raw, count=1)
+    # no date at all, or text/digits beyond the one date we took (two dates, "Nov 7, 25"): keep the
+    # original words and ask for review rather than trusting a partial read
+    applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)))
     if applied_d and found > applied_d:
         found, estimated = applied_d, True
     reached, why = _backfill(row, applied)
+    if applied_unparsed:
+        # never lose a recorded date: it stays in the note body and the review list says so
+        if (not negated and schema.stage_rank(reached) < schema.stage_rank("applied")
+                and row.status not in ("matrix", "excluded", "hold")):
+            reached = "applied"
+        extra = f"applied date {vault_sync.redact(applied_raw)!r} not fully understood: check `applied` (original kept in the note body)"
+        why = f"{why}; {extra}" if why else extra
     if weak and applied_d is None:
         extra = "found date unknown (guessed from the tracker file date): set it"
         why = f"{why}; {extra}" if why else extra
     comp = _blank(row.cells[3])
     fields: dict = {
-        "schema": schema.SCHEMA_VERSION, "id": row.id, "company": row.company, "role": row.role,
+        "schema": schema.SCHEMA_VERSION, "id": row.id, "company": vault_sync.redact(row.company),
+        "role": vault_sync.redact(row.role),
     }
-    lane = _blank(row.cells[4])
+    lane = vault_sync.redact(_blank(row.cells[4]))
     if lane:
         fields["lane"] = lane
+    comp = vault_sync.redact(comp)
     if comp:
         fields["comp"] = comp
         mx = comp_max_k(comp)
         if mx is not None:
             fields["comp_max_k"] = int(mx) if float(mx).is_integer() else mx
     if primary:
-        fields["url"] = primary
+        fields["url"] = vault_sync.redact(primary)
     if sightings:
-        fields["sightings"] = sightings
+        fields["sightings"] = [vault_sync.redact(u) for u in sightings]
     fields["status"] = row.status
     fields["reached"] = reached
     fields["found"] = found.isoformat()
     if applied:
         fields["applied"] = applied
     fields["updated"] = today
-    nxt = _blank(row.cells[6])
+    nxt = vault_sync.redact(_blank(row.cells[6]))
     if nxt and nxt.lower() != "none":
         fields["next"] = nxt
     fields["jd_flag"] = "flagged" if "jd:flagged" in notes_cell.casefold() else "unverified"
@@ -249,7 +328,14 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     fields["migrated_from"] = _row_hash(row)
     fields["aliases"] = [row.id]
     fields["tags"] = ["job"]
-    body = "## Notes\n\n" + (_blank(notes_cell) + "\n" if _blank(notes_cell) else "")
+    keep = _blank(notes_cell)
+    if applied_unparsed:
+        keep = (keep + "\n\n" if keep else "") + f"Applied date as written in the tracker: {applied_raw}"
+    clean = vault_sync.redact(keep)
+    if clean != keep:    # vault-bound text never carries emails, phones or local paths
+        extra = "notes held an email/phone/local path: redacted here, the original is in the old tracker"
+        why = f"{why}; {extra}" if why else extra
+    body = "## Notes\n\n" + (clean + "\n" if clean else "")
     return fields, body, why, estimated
 
 
@@ -308,26 +394,33 @@ def _classify(a: Action) -> None:
     a.sha = sha(a.payload())
 
 
+def _toml_key(k) -> str:
+    k = str(k)
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k, ensure_ascii=False)
+
+
 def _toml_val(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return repr(v)
-    if isinstance(v, list):
+    if isinstance(v, (list, tuple)):
         return "[" + ", ".join(_toml_val(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{_toml_key(k)} = {_toml_val(x)}" for k, x in v.items()) + "}"
     return json.dumps(str(v), ensure_ascii=False)
 
 
 def _toml_dump(tables: dict, top: dict | None = None) -> str:
     out = []
     for k, v in (top or {}).items():
-        out.append(f"{k} = {_toml_val(v)}")
+        out.append(f"{_toml_key(k)} = {_toml_val(v)}")
     for name, tbl in tables.items():
         if out:
             out.append("")
-        out.append(f"[{name}]")
+        out.append(f"[{_toml_key(name)}]")
         for k, v in tbl.items():
-            out.append(f"{k} = {_toml_val(v)}")
+            out.append(f"{_toml_key(k)} = {_toml_val(v)}")
     return "\n".join(out) + "\n"
 
 
@@ -342,13 +435,19 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         raise MigrateError("the vault and the workspace must be separate folders (the workspace is never written)")
     if nested(ws, sd):
         raise MigrateError("the state dir and the workspace must be separate folders")
+    repo = Path(__file__).resolve().parent.parent
+    if nested(repo, sd) or nested(repo, vt):
+        raise MigrateError("the vault and the state dir must be outside this engine checkout "
+                           "(its public git repo must never hold your data)")
     if nested(sd, vt):
         raise MigrateError("the state dir must be outside the vault (floor, offers and agent state never go in the vault)")
     today = today or datetime.now(timezone.utc).date().isoformat()
     plan = Plan(ws, vt, sd)
     tracker_path = ws / "jobs" / "tracker.md"
     rep = parse_tracker(tracker_path)
-    plan.tracker_errors = [f"{c}: {d}" for _, c, d in rep.errors]
+    plan.tracker_errors = [f"{c}: {d}" for _, c, d in rep.errors] + [
+        f"{c}: {d}" for s, c, d in rep.findings if c == "W-OVERFLOW"]
+    plan.tracker_warnings = [f"{c}: {d}" for s, c, d in rep.findings if s == "warning"]
     plan.rows = len(rep.rows)
     tracker_day = datetime.fromtimestamp(tracker_path.stat().st_mtime, timezone.utc).date()
     seen = _first_seen_by_row(ws)
@@ -357,20 +456,24 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     jobs = vt / "Jobs"
     existing = {}
     if jobs.is_dir():
-        for n in jobnote.build_index(jobs).notes:
+        didx = jobnote.build_index(jobs)
+        # a destination we cannot read could hold one of these ids: never guess around it
+        plan.dest_errors = didx.errors + didx.problems + [
+            f"duplicate id {k}: {', '.join(p.name for p in v)}" for k, v in didx.duplicate_ids.items()]
+        for n in didx.notes:
             existing.setdefault(n.id, n)
     ids_seen: set[str] = set()
     max_n = 0
     for row in rep.rows:
         if not schema.ID_RE.match(row.id) or row.id in ids_seen or row.status not in schema.STATUS_ENUM:
-            plan.note_conflicts.append(f"{row.id or '?'}: skipped (bad or duplicate id/status in tracker)")
+            plan.skipped.append(f"{row.id or '?'}: skipped (bad or duplicate id/status in tracker)")
             continue
         ids_seen.add(row.id)
         max_n = max(max_n, schema.id_number(row.id) or 0)
         fields, body, why, est = build_note(row, tracker_day, seen.get(row.id), today, tracker_day)
         probs = schema.validate(fields)
         if probs:
-            plan.note_conflicts.append(f"{row.id}: skipped ({'; '.join(probs)})")
+            plan.skipped.append(f"{row.id}: skipped ({'; '.join(probs)})")
             continue
         if not fields.get("url"):
             plan.no_url.append(row.id)
@@ -379,10 +482,10 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         if why:
             plan.review.append((row.id, why))
         have = existing.get(row.id)
-        rel = "Jobs/" + jobnote.note_filename(row.id, row.company, row.role)
+        rel = "Jobs/" + jobnote.note_filename(row.id, fields["company"], fields["role"])
         if have is None:
             if (vt / rel).exists():
-                plan.note_conflicts.append(f"{row.id}: {rel} exists but is not a readable job note; left alone")
+                plan.skipped.append(f"{row.id}: {rel} exists but is not a readable job note; left alone")
                 continue
             a = Action("note", "vault", rel, data=jobnote.render_new(fields, body).encode("utf-8"))
             _classify(a)
@@ -417,23 +520,38 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             a.state = "same" if dest.is_file() and sha(dest.read_bytes()) == a.sha else "differs"
         plan.actions.append(a)
 
+    def sensitive(p: Path, base: Path) -> bool:
+        return any(_SENSITIVE.search(part) for part in p.relative_to(base).parts)
+
     res = ws / "resume"
     if res.is_dir():
         for p in _walk(res):
             if p.suffix.lower() in SKIP_SUFFIX:
                 plan.unrecognised.append(p.relative_to(ws).as_posix() + " (legacy script, not copied)")
                 continue
+            if sensitive(p, res):
+                plan.unrecognised.append(p.relative_to(ws).as_posix() +
+                                         " (private by name: not copied to the vault; move it by hand)")
+                known.add(p)
+                continue
             add_file("resume", "vault", "Resume/" + p.relative_to(res).as_posix(), p)
     out = ws / "out"
     if out.is_dir():
         for p in _walk(out):
+            if sensitive(p, out):
+                plan.unrecognised.append(p.relative_to(ws).as_posix() +
+                                         " (private by name: not copied to the vault; move it by hand)")
+                continue
             add_file("resume", "vault", "Resume/out/" + p.relative_to(out).as_posix(), p)
     jobs_ws = ws / "jobs"
     canary = jobs_ws / "canary-phrases.txt"
     if canary.is_file():
         add_file("canary", "vault", ".career/canary-phrases.txt", canary)
     for p in sorted(jobs_ws.glob(STATE_JSON_GLOB)):
+        if p.name == ".vault-sync.json":
+            continue     # the sync ledger is rebuilt, never copied (it is keyed by the old vault path)
         add_file("state", "state", p.name, p)
+        _check_state_shape(plan, p)
     il = jobs_ws / "ingest-log.md"
     if il.is_file():
         add_file("state", "state", "ingest-log.md", il)
@@ -454,8 +572,18 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     if cfg_path.is_file():
         known.add(cfg_path)
         cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
-        shared = {k: cfg[k] for k in ("engine", "jobs") if isinstance(cfg.get(k), dict)}
-        local = {k: v for k, v in cfg.items() if isinstance(v, dict) and k not in ("engine", "jobs")}
+        # the vault is committed: only these named, harmless keys may go there; every other key
+        # (an email, a floor, anything unknown) stays in the local config
+        scalar = lambda v: isinstance(v, (bool, int, float, str))     # a nested table never rides along
+        shared = {t: {k: v for k, v in cfg[t].items() if k in keys and scalar(v)}
+                  for t, keys in SHARED_CONFIG_KEYS.items() if isinstance(cfg.get(t), dict)}
+        shared = {t: v for t, v in shared.items() if v}
+        local = {k: v for k, v in cfg.items() if isinstance(v, dict) and k not in SHARED_CONFIG_KEYS}
+        for t, keys in SHARED_CONFIG_KEYS.items():
+            if isinstance(cfg.get(t), dict):
+                rest = {k: v for k, v in cfg[t].items() if k not in keys or not scalar(v)}
+                if rest:
+                    local[t] = rest
         for k, v in cfg.items():
             if not isinstance(v, dict) and k != "vault_dir":
                 plan.unrecognised.append(f"career.toml: top-level key {k!r} (kept local)")
@@ -483,13 +611,35 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             plan.unrecognised.append("jobs/" + p.name + ("/" if p.is_dir() else ""))
 
     # ---- id counter, review list
-    sj = json.dumps({"schema": schema.SCHEMA_VERSION, "next_id": max_n + 1}, indent=2).encode() + b"\n"
-    a = Action("schema", "vault", ".career/schema.json", data=sj)
+    want = {"schema": schema.SCHEMA_VERSION, "next_id": max_n + 1}
+    a = Action("schema", "vault", ".career/schema.json", data=json.dumps(want, indent=2).encode() + b"\n")
     _classify(a)
     if (vt / a.rel).exists():
-        a.state = "same" if sha((vt / a.rel).read_bytes()) == a.sha else "differs"
-        if a.state == "differs":
-            plan.note_conflicts.append(".career/schema.json exists with another counter; kept")
+        prev = (vt / a.rel).read_bytes()
+        try:
+            cur = json.loads(prev.decode("utf-8"))
+        except ValueError:
+            cur = None
+        if not isinstance(cur, dict):
+            a.state = "differs"
+            plan.skipped.append(".career/schema.json is not a JSON object (the id counter cannot be trusted; fix it by hand)")
+        elif "next_id" in cur and not (isinstance(cur["next_id"], int) and not isinstance(cur["next_id"], bool)
+                                       and cur["next_id"] >= 1):
+            a.state = "differs"
+            plan.skipped.append(".career/schema.json: next_id is not a positive whole number (the id counter "
+                                "cannot be trusted; fix it first)")
+        elif cur.get("schema") not in (None, schema.SCHEMA_VERSION):
+            a.state = "differs"
+            plan.note_conflicts.append(".career/schema.json has an unsupported schema version; kept (the id "
+                                       "counter was NOT written: resolve it before adding jobs)")
+            plan.skipped.append(".career/schema.json: unsupported schema version (the id counter cannot be written)")
+        elif isinstance(cur.get("next_id"), int) and not isinstance(cur["next_id"], bool) \
+                and cur["next_id"] >= want["next_id"]:
+            a.state = "same"       # an equal or higher counter already protects every migrated id
+        else:
+            # the shipped template has no counter (or a lower one): raise it, keep the other keys
+            a.data = json.dumps({**cur, **want}, indent=2).encode() + b"\n"
+            a.sha, a.state, a.prev = sha(a.data), "replace", prev
     plan.actions.append(a)
     if plan.review:
         rv = Action("review", "vault", REVIEW_NAME, data=render_review(plan, rep.rows).encode("utf-8"))
@@ -510,8 +660,11 @@ def render_review(plan: Plan, rows: list[Row]) -> str:
     ]
     for jid, why in plan.review:
         r = by_id.get(jid)
-        label = f"{r.company} - {r.role}" if r else ""
-        lines.append(f"- [ ] [[{jid}]] {label}: {why}")
+        co, ro = (vault_sync.redact(r.company), vault_sync.redact(r.role)) if r else ("", "")
+        label = f"{co} - {ro}" if r else ""
+        # Obsidian resolves links by file name, not by `aliases`: link the real (redacted) stem
+        stem = jobnote.note_filename(jid, co, ro)[:-3] if r else jid
+        lines.append(f"- [ ] [[{stem}|{jid}]] {label}: {why}")
     return "\n".join(lines) + "\n"
 
 
@@ -525,12 +678,20 @@ def format_plan(plan: Plan, write: bool) -> str:
          f"tracker rows: {plan.rows}"]
     for e in plan.tracker_errors:
         L.append(f"  [ERROR] tracker {e}")
+    for e in plan.dest_errors:
+        L.append(f"  [ERROR] vault Jobs/ {e}")
+    for e in plan.skipped:
+        L.append(f"  [ERROR] not converted: {e}")
+    for w in plan.tracker_warnings:
+        L.append(f"  [warning] tracker {w}")
     L += [f"job notes  : create {c('note')}, already migrated {c('note', 'same')}, kept (differs) {c('note', 'differs')}",
           f"  rows without a url : {len(plan.no_url)}" + (f" ({', '.join(plan.no_url)})" if plan.no_url else ""),
           f"  found date estimated: {plan.found_estimated}"]
     for k, label in (("resume", "resume files -> vault Resume/"), ("canary", "canary file -> vault .career/"),
                      ("config", "config files"), ("state", "state files -> local state dir (never the vault)")):
         L.append(f"{label}: create {c(k)}, same {c(k, 'same')}, differs (kept) {c(k, 'differs')}")
+    for rel in plan.replacing:
+        L.append(f"  will update {rel} (the id counter; the previous content is kept in the manifest for --undo)")
     L.append(f"backfill review rows: {len(plan.review)}" + (f" ({REVIEW_NAME})" if plan.review else ""))
     for jid, why in plan.review:
         L.append(f"  {jid}: {why}")
@@ -548,25 +709,47 @@ def format_plan(plan: Plan, write: bool) -> str:
 
 # ---------------------------------------------------------------- apply / undo
 
-def _install(dest: Path, data: bytes) -> None:
-    """Create dest atomically; never overwrite."""
+def _mode_for(a: "Action") -> int | None:
+    """Private data keeps (at most) its source's permissions; anything going to the state dir is 0600."""
+    if a.root == "state":
+        return 0o600
+    try:
+        return (a.src.stat().st_mode & 0o777) if a.src is not None else None
+    except OSError:
+        return None
+
+
+def _install(dest: Path, data: bytes, mode: int | None = None) -> None:
+    """Create dest atomically; never overwrite. A failed fallback write leaves no stub behind."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
-        with open(tmp, "wb") as f:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        if mode is not None:
+            try:
+                os.chmod(tmp, mode)
+            except OSError:
+                pass
         try:
             os.link(tmp, dest)
         except FileExistsError:
             raise MigrateError(f"{dest}: appeared while migrating; left alone") from None
         except OSError:
-            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
+            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode if mode is not None else 0o600)   # no hard links here
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+            except BaseException:
+                try:
+                    dest.unlink()      # we created it a moment ago: never leave a truncated file
+                except OSError:
+                    pass
+                raise
     finally:
         try:
             tmp.unlink()
@@ -583,27 +766,40 @@ def _new_dirs(base: Path, dest: Path) -> list[str]:
 
 
 def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
-    """Create everything marked ``create``; returns the run timestamp (None if nothing to do)."""
-    todo = [a for a in plan.actions if a.state == "create"]
+    """Create everything marked ``create``; returns the run timestamp (None if nothing to do).
+
+    The manifest is written BEFORE each file is installed (and rewritten after), so a crash or
+    kill at any point still leaves a journal --undo can replay (a listed file that never
+    appeared is simply "already gone"; one that differs from its recorded hash is kept)."""
+    todo = [a for a in plan.actions if a.state in ("create", "replace")]
     if not todo:
         return None
     assert_no_links(plan.workspace, plan.vault, plan.state_dir)     # again right before the first write
+    base = plan.vault / MIG_DIR
+    base.mkdir(parents=True, exist_ok=True)
     if stamp is None:
         t = datetime.now(timezone.utc)
-        while (plan.vault / MIG_DIR / t.strftime("%Y%m%dT%H%M%SZ")).exists():
-            t += timedelta(seconds=1)     # two runs in one second
-        stamp = t.strftime("%Y%m%dT%H%M%SZ")
-    mdir = plan.vault / MIG_DIR / stamp
-    if mdir.exists():
-        raise MigrateError(f"migration {stamp} already exists")
+        while True:        # mkdir is the exclusive reservation: two runs in one second cannot share it
+            stamp = t.strftime("%Y%m%dT%H%M%SZ")
+            try:
+                (base / stamp).mkdir()
+                break
+            except FileExistsError:
+                t += timedelta(seconds=1)
+    else:
+        try:
+            (base / stamp).mkdir()
+        except FileExistsError:
+            raise MigrateError(f"migration {stamp} already exists") from None
+    mdir = base / stamp
     created, dirs = [], []
-    man = {"schema": 1, "created": stamp, "workspace": str(plan.workspace),
+    man = {"schema": 2, "created": stamp, "workspace": str(plan.workspace),
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
 
     def flush():
-        mdir.mkdir(parents=True, exist_ok=True)
         _atomic_json(mdir / "manifest.json", man)
 
+    flush()
     try:
         for a in todo:
             dest = plan.root_path(a.root) / a.rel
@@ -611,8 +807,21 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
                 if d not in dirs:
                     dirs.append(d)
             data = a.payload()
-            _install(dest, data)
-            created.append({"root": a.root, "rel": a.rel, "sha256": sha(data), "kind": a.kind})
+            entry = {"root": a.root, "rel": a.rel, "sha256": sha(data), "kind": a.kind}
+            if a.state == "replace":
+                entry["replaced_sha256"] = sha(a.prev)
+                entry["prev_b64"] = base64.b64encode(a.prev).decode("ascii")
+            created.append(entry)
+            flush()                      # journal first ...
+            if a.state == "replace":
+                try:
+                    jobnote.atomic_write(dest, data, expect=a.prev)
+                except jobnote.ConflictError:
+                    raise MigrateError(f"{a.rel}: changed while migrating; left alone") from None
+            else:
+                _install(dest, data, mode=_mode_for(a))     # ... then the file
+            entry["installed"] = True    # only now is the file ours to remove on --undo
+            flush()
         flush()
     except BaseException:
         flush()    # leave a manifest of what did get created, so --undo still works
@@ -622,7 +831,10 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
 
 def _atomic_json(path: Path, obj) -> None:
     tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+    with open(tmp, "wb") as f:
+        f.write((json.dumps(obj, indent=2) + "\n").encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -654,14 +866,24 @@ def undo(vault, stamp: str) -> list[str]:
     for f in reversed(man["files"]):
         base = vt if f["root"] == "vault" else sd
         p = base / f["rel"]
-        if not p.exists():
+        if f.get("installed") is False or (man.get("schema", 1) >= 2 and not f.get("installed")):
+            log.append(f"never installed (interrupted run), left alone: {f['root']}:{f['rel']}")
+        elif not p.exists():
             log.append(f"already gone: {f['root']}:{f['rel']}")
-        elif sha(p.read_bytes()) != f["sha256"]:
-            log.append(f"KEPT (edited since): {f['root']}:{f['rel']}")
-            kept += 1
         else:
-            p.unlink()
-            log.append(f"removed: {f['root']}:{f['rel']}")
+            with jobnote._process_lock(p):         # same per-file lock the writers take
+                data = p.read_bytes() if p.exists() else None
+                if data is None:
+                    log.append(f"already gone: {f['root']}:{f['rel']}")
+                elif sha(data) != f["sha256"]:
+                    log.append(f"KEPT (edited since): {f['root']}:{f['rel']}")
+                    kept += 1
+                elif f.get("prev_b64") is not None:      # a file we replaced: put back what was there
+                    jobnote.atomic_write(p, base64.b64decode(f["prev_b64"]), expect=data)
+                    log.append(f"restored: {f['root']}:{f['rel']}")
+                else:
+                    p.unlink()
+                    log.append(f"removed: {f['root']}:{f['rel']}")
     for d in man.get("dirs", []):
         dp = Path(d)
         if not any(r in dp.parents for r in (vt, sd)):

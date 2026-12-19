@@ -55,7 +55,8 @@ for a vault (a folder with a hidden `.career/`) or an old-style workspace (`care
 `--workspace` and `$CAREER_HOME` still work but are deprecated. In a vault, resume files live in
 `Resume/`, durable machine files (canary phrases, non-sensitive config) in `.career/`, and
 local-only state (JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
-(`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `~/.local/state/career-hub`).
+(`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `$XDG_STATE_HOME/career-hub`,
+else `~/.local/state/career-hub`; it must be outside the vault, and the engine refuses otherwise).
 All commands: `python career.py --help`.
 
 ### Backup
@@ -80,12 +81,13 @@ auto-commit (set `[backup] auto_commit = false` in `.career/config.toml` to stop
 | Engine, templates, docs, example persona | **this repo** | no personal data, ever |
 
 Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architecture:
-**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)**
+**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)** · outside agents: **[docs/agent-contracts.md](docs/agent-contracts.md)**
 
 ## Safety rules (enforced, not aspirational)
 
 - **Fail-closed settings**: a malformed `Career Settings.md` **aborts** sync/ingest rather
-  than ever resurfacing an excluded employer. A settings-error banner appears on the dashboard.
+  than ever resurfacing an excluded employer: the command fails with the reason (the dashboard is
+  left as it was, not rewritten) and `add` refuses to run.
 - **Hand-edit detection**: generated notes are hashed (ledger in the state dir, keyed by vault);
   a hand-edited generated note is skipped and reported — never clobbered.
 - **Redaction backstop**: emails, phone numbers and absolute local paths never reach a
@@ -94,8 +96,9 @@ Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architectur
 - **Pre-commit + publish gates (this public repo)**: a denylist (kept outside the repo, ACL-limited to you)
   plus email/phone/path regexes block every commit; `scripts/prepublish_scan.py` runs the
   same checks over the full tree and git history before anything is shared.
-- **Truthfulness**: resume prose and company notes may only claim skills the intake
-  questionnaire marks as owned; knowledge-level tools stay framed as roadmap depth.
+- **Truthfulness**: resume prose and company notes should only claim skills the intake
+  questionnaire marks as owned; knowledge-level tools stay framed as roadmap depth. This is your
+  rule to keep: `compose` does not read the intake file and cannot enforce it.
 
 ## Truthful-AI rule for applications
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from engine import jobnote, paths, report, schema
 from engine.settings import Settings, SettingsError, parse_settings
-from engine.tracker import STATUS_ENUM
+from engine.tracker import STATUS_ENUM, normalize
 
 JOBS_BASE = "Jobs/Jobs.base"
 RETIRED = ("Job Pipeline.md",)   # generated notes this version no longer writes
@@ -42,9 +42,13 @@ AGENT_DOMAINS = (
     "smartrecruiters.com", "jobvite.com", "rippling.com", "paylocity.com",
     "example.com",  # reserved test/fixture domain (docs: counts as an employer ATS)
 )
-NO_LOCAL_PATH_RE = re.compile(r"\b[A-Za-z]:[\\/][^\s|]*Users[^\s|]*|/c/[^\s|]*Users[^\s|]*")
+NO_LOCAL_PATH_RE = re.compile(
+    r"\b[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^|\n]*"      # whole rest of the cell: a name may hold spaces
+    r"|\b[A-Za-z]:[\\/][^\s|]*Users[^\s|]*|/c/[^\s|]*Users[^\s|]*"
+    r"|(?<![\w.])/(?:Users|home)/[^\s|/]+(?:/[^\s|]*)?"
+    r"|\b[A-Za-z]:[\\/][^\s|]+", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
-PHONE_RE = re.compile(r"\b\d{3}-\d{3}-\d{4}\b")
+PHONE_RE = re.compile(r"(?<![\w])(?:\+\d[\d\s().-]{8,}\d|(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}\b)")
 # Sync-conflict copies (OneDrive, and any file-sync tool that renames on conflict): "Name - HOSTNAME.md" (hostname contains its own hyphen)
 # or "Name (1).md". Single-word tails ("Slack - Salesforce") are legitimate note names.
 CONFLICT_RES = (re.compile(r"\s-\s\S+-\S+$"), re.compile(r"\(\d+\)$"))
@@ -94,24 +98,11 @@ def footnote(jobs_hash: str) -> str:
 
 
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s).casefold()
-    return re.sub(r"[^a-z0-9]+", "", s)
+    return normalize(s).replace(" ", "")
 
 
 # ---------------------------------------------------------------- comp parsing
-_COMP_K_RE = re.compile(r"\$(\d+(?:\.\d+)?)(?:\s*[–-]\s*\$?(\d+(?:\.\d+)?))?\s*K", re.I)
-
-
-def comp_max_k(comp: str) -> float | None:
-    """Posted comp ceiling in $K ('TBD', 'not posted' -> None)."""
-    m = _COMP_K_RE.search(comp)
-    if not m:
-        return None
-    hi = m.group(2) or m.group(1)
-    try:
-        return float(hi)
-    except ValueError:
-        return None
+comp_max_k = schema.comp_max_k   # one shared, tested parser (engine/schema.py)
 
 
 # ---------------------------------------------------------------- data model
@@ -142,8 +133,8 @@ class Job:
         """Wikilink to the job note, shown as its id, for use inside a table cell (the alias
         pipe must be escaped there). Obsidian resolves links by file name, not by `aliases`,
         so the id alone ([[J-042]]) would dangle."""
-        if not self.stem or redact(self.stem) != self.stem:
-            return self.id    # a file name carrying PII must not leak through a link target
+        if not self.stem or redact(self.stem) != self.stem or "|" in self.stem:
+            return self.id    # PII (or a table delimiter) in a file name must not become a link target
         return f"[[{self.stem}\\|{self.id}]]"
 
     @property
@@ -188,11 +179,14 @@ class SyncContext:
         return self.home.state_dir
 
 
-def jobs_hash(jobs_dir: Path) -> str:
-    """sha256 over every Jobs/J-*.md (name + bytes, sorted): what the footnote stamps."""
+def jobs_hash(jobs_dir: Path, settings_file: Path | None = None) -> str:
+    """sha256 over every Jobs/J-*.md (name + bytes, sorted), plus Career Settings.md when given
+    (the queue depends on it): what the footnote stamps, so a settings change makes it stale."""
     h = hashlib.sha256()
-    for p in sorted(Path(jobs_dir).glob("J-*.md")):
+    for p in jobnote.list_job_files(jobs_dir):
         h.update(p.name.encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
+    if settings_file is not None and Path(settings_file).is_file():
+        h.update(b"settings\0" + Path(settings_file).read_bytes())
     return h.hexdigest()
 
 
@@ -214,7 +208,7 @@ def load_context(home, vault: Path | None = None) -> SyncContext:
     rows = sorted((job_from_fields(n.fields, n.path.stem) for n in idx.notes), key=lambda j: (j.number, j.id))
     settings = parse_settings(vault / "Career Settings.md")  # fail-closed (D6)
     return SyncContext(home=home, vault=vault, settings=settings,
-                       jobs_hash=jobs_hash(jd), rows=rows)
+                       jobs_hash=jobs_hash(jd, vault / "Career Settings.md"), rows=rows)
 
 
 # ---------------------------------------------------------------- classification
@@ -255,6 +249,8 @@ def _company_link(row, note_names: set[str]) -> str:
     n = _norm(row.company)
     for stem in sorted(note_names):
         if _norm(stem) == n:
+            if "|" in stem or redact(stem) != stem:
+                return esc(row.company)     # a delimiter / PII in the name must not become link text
             return f"[[{stem}]]"
     return esc(row.company)
 
@@ -273,8 +269,13 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
               "| Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |",
               "| Alerts | see [[Find Jobs]] — alert setup and dedupe policy |",
               ""]
-    queue = [r for r in (captured + pending)
-             if ctx.settings.tier(r.company) not in ("avoid", "never")][:15]
+    eligible = [r for r in (captured + pending)
+                if ctx.settings.tier(r.company) not in ("avoid", "never")]
+    # one ordering for the whole queue (tier, then comp): a dream employer with comp "TBD" must not
+    # fall behind fifteen ordinary captured jobs and vanish from the top 15
+    eligible.sort(key=lambda r: (ctx.settings.RANK.get(ctx.settings.tier(r.company), 9),
+                                 -(r.comp_max_k if r.comp_max_k is not None else -1), r.number))
+    queue = eligible[:15]
     lines += report.render_card(ctx.rows, today_local()).split("\n")
     lines += ["## Application queue (settings tier → posted comp max — apply from the top)",
               "| ID | Company | Role | Comp | Tier | Status | Next |",
@@ -440,10 +441,24 @@ def apply_company_block(text: str, block_content: str) -> tuple[str, str]:
         raise CompanyBlockError("stray begin/end marker without its pair")
     if "## Application record" not in text:
         return text, "no application-record section (skipped)"
-    pat = re.compile(r"(## Application record\s*\n)(.*?)(?=\n## |\Z)", re.S)
+    pat = re.compile(r"^## Application record[ \t]*\n(.*?)(?=^## |\Z)", re.S | re.M)
     m = pat.search(text)
     if not m:
         raise CompanyBlockError("application-record section not parseable")
+    # only the legacy table (| Date | Role (ID) | ...) is replaced; anything else under the heading
+    # is the person's own text or table
+    blocks = [b for b in re.split(r"\n\s*\n", m.group(1).strip("\n")) if b.strip()]
+    if len(blocks) > 1:       # a second table or paragraph under the heading is the person's own
+        raise CompanyBlockError("the 'Application record' section holds more than the generated table; "
+                                f"add the {BEGIN} / {END} markers around the part sync may own, then re-run")
+    body_lines = [l for l in m.group(1).splitlines() if l.strip()]
+    prose = [l for l in body_lines if not l.lstrip().startswith("|")]
+    legacy_head = re.sub(r"\s+", "", "| Date | Role (ID) | Variant | Status | Outcome |").lower()
+    if body_lines and re.sub(r"\s+", "", body_lines[0]).lower() != legacy_head:
+        prose = prose or body_lines[:1]
+    if prose:
+        raise CompanyBlockError("the 'Application record' section holds your own text; add the "
+                                f"{BEGIN} / {END} markers around the part sync may own, then re-run")
     return (text[:m.start()] + "## Application record\n\n" + block_content + "\n\n" +
             text[m.end():]), "wrapped"
 
@@ -454,8 +469,8 @@ def add_owner_frontmatter(text: str, owners: set[str]) -> tuple[str, bool]:
         return text, False
     block = fm.group(1)
     if re.search(r"^owner:", block, re.M):
-        m = re.search(r"^owner:\s*(\S+)", block, re.M)
-        return text, m.group(1) == "user"
+        m = re.search(r"^owner:[ \t]*(\S+)", block, re.M)
+        return text, bool(m) and m.group(1) == "user"
     new_fm = "---\n" + block + "\nowner: user\n---\n"
     return text.replace(fm.group(0), new_fm, 1), True
 
@@ -496,11 +511,32 @@ class Ledger:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, indent=2, sort_keys=True) + "\n",
-                             encoding="utf-8", newline="\n")
+        jobnote.atomic_write(self.path, (json.dumps(self.data, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
 
 USER_TUNABLE = {JOBS_BASE}
+
+
+GENERATED_MARK = "Generated by career-hub"
+_SYNCED_RE = re.compile(r"· synced \S+\*")
+
+
+def _untimed_text(text: str) -> str:
+    return _SYNCED_RE.sub("· synced *", text.replace("\r\n", "\n"))
+
+
+def _untimed(f: Path) -> str | None:
+    try:
+        return _untimed_text(f.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def is_generated_text(f: Path) -> bool:
+    try:
+        return GENERATED_MARK in f.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def target_hash(text: str) -> str:
@@ -532,8 +568,17 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
         if only is not None and not rel.startswith(only):
             continue
         f = vault / rel
-        current = hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
+        before = f.read_bytes() if f.exists() else None      # the exact bytes every decision is based on
+        current = hashlib.sha256(before).hexdigest() if before is not None else None
         prior = ledger.prior_hash(rel)
+        if (current is not None and prior != current and before is not None
+                and _untimed_text(before.decode("utf-8", "replace")) == _untimed_text(rendered)):
+            # identical to what we would write apart from the "synced <time>" stamp: another machine
+            # (or an earlier run without our ledger) wrote it; adopt it instead of calling it an edit
+            if write:
+                ledger.record(rel, current, context.jobs_hash)
+            log.append(f"OK   {rel}: unchanged")
+            continue
         if rel in USER_TUNABLE and prior is None and current is not None and current != target_hash(rendered):
             # shipped with the vault skeleton and meant to be tuned: never overwrite a copy we
             # did not write (first sync, or a second machine without our ledger)
@@ -541,15 +586,35 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                        "— keep your version, or delete it to get the default back")
             skipped += 1
             continue
-        if prior and current != prior:
+        if prior is None and current is not None and rel.endswith(".md") and not is_generated_text(f):
+            # no ledger entry (first sync, or another machine) and the file is not one of ours:
+            # a note you wrote must not be replaced by the generated view
+            log.append(f"SKIP {rel}: exists, is not a generated note and has no ledger entry — "
+                       "move it aside (or delete it) to let sync write the generated version")
+            skipped += 1
+            continue
+        if prior and current is not None and current != prior:
             log.append(f"SKIP {rel}: hand-edited since last sync (hash differs from ledger) — "
                        "resolve by hand, then delete its ledger entry")
             skipped += 1
             continue
+        if current is not None and prior == current and _untimed(f) == _untimed_text(rendered):
+            log.append(f"OK   {rel}: unchanged")      # only the 'synced <time>' stamp would differ
+            continue
         if write:
+            # (a generated file that was deleted has current=None: it is simply regenerated)
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(rendered, encoding="utf-8", newline="\n")
-            ledger.record(rel, hashlib.sha256(f.read_bytes()).hexdigest(), context.jobs_hash)
+            data = rendered.encode("utf-8")
+            try:    # refuse if the file changed (or appeared) since we looked at it
+                if before is None:
+                    jobnote.create_note_bytes(f, data)
+                else:
+                    jobnote.atomic_write(f, data, expect=before)
+            except (jobnote.ConflictError, jobnote.JobNoteError):
+                log.append(f"SKIP {rel}: changed while syncing; run sync-vault again")
+                skipped += 1
+                continue
+            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash)
             log.append(f"WRITE {rel}")
         else:
             state = "new" if current is None else (
@@ -600,7 +665,9 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
         return 0
     skipped = 0
     for note in sorted(companies.glob("*.md")):
-        text = note.read_text(encoding="utf-8")
+        raw = note.read_bytes()
+        crlf = b"\r\n" in raw
+        text = raw.decode("utf-8").replace("\r\n", "\n")     # one newline convention to match on
         try:
             new_text, what = apply_company_block(text, render_company_block(context, note.stem) or "")
             new_text, owned = add_owner_frontmatter(new_text, set())
@@ -608,11 +675,17 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             log.append(f"SKIP Companies/{note.name}: {exc}")
             skipped += 1
             continue
-        if new_text == text:
+        if new_text == text or what.endswith("(skipped)"):
             log.append(f"OK   Companies/{note.name}: {what or 'already current'}")
             continue
         if write:
-            note.write_text(new_text, encoding="utf-8", newline="\n")
+            try:   # atomic, and refused if the note changed since it was read (never a blind overwrite)
+                out = new_text.replace("\n", "\r\n") if crlf else new_text    # keep the file's own newlines
+                jobnote.atomic_write(note, out.encode("utf-8"), expect=raw)
+            except jobnote.ConflictError:
+                log.append(f"SKIP Companies/{note.name}: changed while syncing; run sync-vault again")
+                skipped += 1
+                continue
             log.append(f"WRITE Companies/{note.name}: {what}")
         else:
             log.append(f"DRY Companies/{note.name}: {what} ({len(new_text) - len(text):+d} bytes)")

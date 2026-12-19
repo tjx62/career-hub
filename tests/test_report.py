@@ -158,7 +158,7 @@ class SvgTests(unittest.TestCase):
     def test_golden_svgs(self):
         out = report.render_reports(fixture_rows(), TODAY)
         out["pipeline-card.md"] = report.render_card(fixture_rows(), TODAY) + "\n"
-        if os.environ.get("UPDATE_GOLDENS"):
+        if os.environ.get("UPDATE_GOLDENS") == "1":
             GOLDEN.mkdir(parents=True, exist_ok=True)
             for rel, text in out.items():
                 (GOLDEN / Path(rel).name).write_text(text, encoding="utf-8", newline="\n")
