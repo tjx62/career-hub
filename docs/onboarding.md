@@ -22,6 +22,13 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 ```
 
+If you plan to commit to this repo, install the personal-data pre-commit hook once
+(see [privacy.md](privacy.md)):
+
+```bash
+python scripts/install_hooks.py
+```
+
 ## 2 · Create your vault
 
 The vault is your Career folder. Start from the fictional example (or the blank

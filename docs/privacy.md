@@ -30,6 +30,13 @@ against mistakes.
      phone-shaped strings, absolute user-profile paths (home-dir literals);
    - **fail closed**: if the denylist cannot be read, the commit is denied;
    - `--all` mode scans every tracked and untracked file (used before shared syncs).
+   - **Install it** with `python scripts/install_hooks.py` (idempotent; safe to re-run). The
+     hook tries `python3`, then `python`, then `py -3`, and runs the scan relative to the
+     repo root, so it works on Windows, macOS, Linux and WSL with no absolute paths.
+   - **Denylist location**: `CAREER_DENY` if set; else `AppData/Local/career-hub/denylist.txt`
+     in your home directory; under WSL, the same path inside your Windows profile (found at
+     run time under `/mnt/c`, user name not hard-coded). One term per line. No denylist, no commit.
+   - CI cannot run this scan (the denylist is private); run it locally via the hook.
 6. **Publish gate** (`scripts/prepublish_scan.py`): everything above over the full tree
    **and git history** (`git log -p --all`), plus gitleaks over all commits, an
    author-email check (GitHub noreply only), and a tracked-binaries check. First publish is
