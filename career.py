@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · outcome · check · sync-vault · report.
+Commands: init · compose · verify · add · status · outcome · check · sync-vault · report · migrate.
 `add`, `status` and `outcome` read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from engine import migrate as migrate_mod  # noqa: E402
 from engine import paths  # noqa: E402
 from engine import report  # noqa: E402
 from engine import schema as schema_mod  # noqa: E402
@@ -321,6 +322,32 @@ def cmd_check_jd(args) -> int:
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
 
+def cmd_migrate(args) -> int:
+    try:
+        if args.undo:
+            if not args.to:
+                raise SystemExit("--undo needs --to <vault>")
+            for line in migrate_mod.undo(args.to, args.undo):
+                print(line)
+            return 0
+        if not (args.src and args.to):
+            raise SystemExit("migrate needs --from <workspace> and --to <vault> (or --to <vault> --undo <timestamp>)")
+        sd = Path(args.state_dir) if args.state_dir else paths.default_state_dir()
+        plan = migrate_mod.make_plan(args.src, args.to, sd)
+        print(migrate_mod.format_plan(plan, args.write))
+        if not args.write:
+            return 0
+        if plan.tracker_errors:
+            print("refusing to write: fix the tracker errors above first", file=sys.stderr)
+            return 2
+        stamp = migrate_mod.apply_plan(plan)
+        print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
+        return 0
+    except migrate_mod.MigrateError as e:
+        print(f"migrate: {e}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="career.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -414,6 +441,14 @@ def main(argv=None) -> int:
     p.add_argument("--vault")
     p.add_argument("--write", action="store_true", help="apply changes (default: dry-run)")
     p.set_defaults(func=cmd_sync_vault)
+
+    p = sub.add_parser("migrate", help="legacy workspace -> job-note vault (dry-run by default; --write applies; --undo <ts> reverses)")
+    p.add_argument("--from", dest="src", help="legacy workspace folder (read only)")
+    p.add_argument("--to", help="target vault (Career) folder")
+    p.add_argument("--state-dir", help="local-only state dir (default: $CAREER_STATE_DIR, else the per-user data dir)")
+    p.add_argument("--write", action="store_true", help="apply the plan (default: dry-run)")
+    p.add_argument("--undo", metavar="TIMESTAMP", help="reverse the run with this timestamp (needs --to)")
+    p.set_defaults(func=cmd_migrate)
 
     p = sub.add_parser("report", help="pipeline KPIs + Sankey SVGs for 30d/90d/all time (dry-run by default)")
     p.add_argument("--workspace", help="deprecated; use --home")
