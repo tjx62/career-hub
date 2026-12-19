@@ -146,7 +146,7 @@ class Node:
     h: float = 0.0
     out: float = 0.0   # running offset of ribbons leaving this node
     x: float = 0.0
-    lane: float = 0.0  # flat run of this node's bands (the exit-label lane)
+    w: float = 0.0
     lbox: tuple = ()   # label halo box x0, y0, x1, y1
     tx: float = 0.0
     ty: float = 0.0
@@ -216,24 +216,23 @@ def build_nodes(rows) -> list[Node]:
 
 
 # ------------------------------------------------------------------ SVG layout
-# Stage nodes (Found, Applied, Interviewed, Offer) carry their label as a header
-# above the node, where no flow band can reach. Exit nodes carry theirs beside the
-# node, in a "label lane": the stage's bands run flat through the lane (above the
-# exit labels, which sit lower in the column) and only bend in the gutter that
-# follows. Every label gets a soft white halo box; boxes are sized from a
-# conservative width estimate so that they never touch a band or each other.
-MIN_W = 360
-NODE_W = 14
-COL_X0 = 16.0
-TOP = 72.0              # room for the stage headers above the first node
-BUDGET = 190.0          # pixel height of the Found column
-MIN_H = 3.0
-SLOT_MIN = 34.0         # room for a two-line label
-GAP = 10.0              # vertical gap between stacked nodes
-LABEL_PAD = 6.0         # node edge -> label text
+# A compact top-down Sankey, 400 units wide so that a phone shows it at about
+# 1:1 (13px labels stay ~13px). Flow runs down the page: a node's width is its
+# value, and a stage's children hang below it, left to right. Rows go Found,
+# its exits, Applied, its exits, ... with each stage's exits stacked so that
+# the bands to lower rows always run left of the bars above them. All labels
+# live in one column on the right, clear of every bar and band, tied to their
+# bar by a thin dotted leader; each has a soft halo box.
+W = 400.0
+COL_X0 = 12.0
+BAR = 14.0              # bar thickness
+MIN_BAR = 3.0           # narrowest bar
+ROW_MIN = 30.0          # least spacing between row centres (leaves room for the bands)
+ROW_GAP = 6.0           # least gap between two label boxes
+LEAD = 12.0             # bars end at least this far before the label column
 HALO = 2.5              # halo box padding around the text
-CURVE = 22.0            # horizontal room for the bands to bend, after the lane
-RIGHT = 16.0
+RIGHT = 8.0
+TOP = 62.0              # centre of the first row
 LINE1, LINE2 = 13.0, 11.5
 BOX_H1, BOX_H2 = 20.0, 36.0          # halo box height: one line / two lines
 
@@ -260,69 +259,48 @@ def _label_w(n: Node) -> float:
 
 
 def layout(nodes: list[Node]) -> float:
-    """Assign x/y/h and the label box to every node; sets layout.width. Returns the canvas height."""
-    total = nodes[0].value or 1
-    scale = BUDGET / total
-    for n in reversed(nodes):          # children are appended after parents
-        n.h = max(n.value * scale, MIN_H, sum(k.h for k in n.kids))
-    cols = sorted({n.col for n in nodes})
-    x = COL_X0
-    lane: dict[int, float] = {}
-    for col in cols:
-        members = [m for m in nodes if m.col == col]
-        lane[col] = max((_label_w(m) for m in members if not m.bold), default=0.0)
-        head = max((_label_w(m) for m in members if m.bold), default=0.0)
-        for m in members:
-            m.x = x
-        # a column needs its lane (exit labels) or, at least, room for its header
-        x += max(NODE_W + LABEL_PAD + lane[col] + CURVE, head + 4.0)
-        for m in members:
-            m.lane = (LABEL_PAD + lane[col]) if lane[col] else 0.0
-    bottom = TOP
-    for col in cols:
-        y = TOP
-        for n in (m for m in nodes if m.col == col):
-            n.y = y
-            y += max(n.h, SLOT_MIN) + GAP
-            _place_label(n)
-        bottom = max(bottom, y - GAP)
-    right = max(m.lbox[2] for m in nodes if m.lbox)
-    layout.width = max(MIN_W, right + RIGHT)
-    return bottom + 18
-
-
-layout.width = float(MIN_W)
-
-
-def _place_label(n: Node) -> None:
-    """Label box (x0, y0, x1, y1) and the baselines of its lines."""
-    two = bool(n.sub)
-    bh = BOX_H2 if two else BOX_H1
-    w = _label_w(n)
-    if n.bold:                                # header above the node, left-aligned with it
-        n.lbox = (n.x - HALO, n.y - 6 - bh, n.x - HALO + w, n.y - 6)
-        n.tx = n.x
-    else:                                     # beside the node, top-aligned (centred if the node is tall)
-        top = n.y + max(0.0, (n.h - bh) / 2) - 1
-        n.lbox = (n.x + NODE_W + LABEL_PAD - HALO, top, n.x + NODE_W + LABEL_PAD - HALO + w, top + bh)
-        n.tx = n.x + NODE_W + LABEL_PAD
-    n.ty = n.lbox[1] + 14.5
+    """Assign x/y/w and the label box to every node. Returns the canvas height."""
+    xl = W - RIGHT - max(_label_w(n) for n in nodes)       # left edge of the label column
+    budget = xl - LEAD - COL_X0
+    scale = budget / (nodes[0].value or 1)
+    for _ in range(40):                # tiny bars have a floor width: shrink until the widest row fits
+        for n in reversed(nodes):      # children are appended after parents
+            n.w = max(n.value * scale, MIN_BAR, sum(k.w for k in n.kids))
+            n.h = BAR
+        if nodes[0].w <= budget + 0.01:
+            break
+        scale *= budget / nodes[0].w
+    nodes[0].x = COL_X0
+    for n in nodes:                    # children sit left to right under their parent
+        off = 0.0
+        for k in n.kids:
+            k.x = n.x + off
+            off += k.w
+    # rows: each stage, then its exits (the rightmost exit first, so that the bands to
+    # the rows below always run to the left of the bars above them)
+    rows: list[Node] = []
+    for st in (n for n in nodes if n.bold):
+        rows.append(st)
+        rows.extend(reversed([k for k in st.kids if not k.bold]))
+    cy = TOP
+    prev = 0.0
+    for r in rows:
+        bh = BOX_H2 if r.sub else BOX_H1
+        cy = TOP if r is rows[0] else cy + max(ROW_MIN, prev / 2 + bh / 2 + ROW_GAP)
+        prev = bh
+        r.y = cy - BAR / 2
+        r.lbox = (xl - HALO, cy - bh / 2, xl - HALO + _label_w(r), cy + bh / 2)
+        r.tx = xl
+        r.ty = r.lbox[1] + 14.5
+    return cy + prev / 2 + 14
 
 
 def _ribbon(p: Node, c: Node) -> str:
-    x0 = p.x + NODE_W
-    xf = x0 + p.lane                      # bands stay flat through the label lane
-    x1 = c.x
-    xm = (xf + x1) / 2
-    y0 = p.y + p.out
-    p.out += c.h
-    y0b, y1, y1b = y0 + c.h, c.y, c.y + c.h
+    y0, y1 = p.y + BAR, c.y
+    xa, xb = c.x, c.x + c.w
     fill = c.colour if not c.hatch else C_ACTIVE
     op = "0.3" if c.colour == STAGE else "0.34"
-    flat_t = f"L{_f(xf)},{_f(y0)} " if p.lane else ""
-    flat_b = f"L{_f(xf)},{_f(y0b)} " if p.lane else ""
-    return (f'<path d="M{_f(x0)},{_f(y0)} {flat_t}C{_f(xm)},{_f(y0)} {_f(xm)},{_f(y1)} {_f(x1)},{_f(y1)} '
-            f'L{_f(x1)},{_f(y1b)} C{_f(xm)},{_f(y1b)} {_f(xm)},{_f(y0b)} {_f(xf)},{_f(y0b)} {flat_b}L{_f(x0)},{_f(y0b)} Z" '
+    return (f'<path d="M{_f(xa)},{_f(y0)} L{_f(xb)},{_f(y0)} L{_f(xb)},{_f(y1)} L{_f(xa)},{_f(y1)} Z" '
             f'fill="{fill}" fill-opacity="{op}"/>')
 
 
@@ -339,7 +317,7 @@ def alt_text(title: str, nodes: list[Node]) -> str:
 def render_svg(rows, title: str) -> str:
     """The compact Sankey for one window. Deterministic: same rows -> same bytes."""
     nodes = build_nodes(rows)
-    w = float(MIN_W)
+    w = W
     if not rows:
         h = 96
         body = [f'<text x="16" y="26" font-size="16" font-weight="700" fill="{INK}">{escape(title)}</text>',
@@ -347,15 +325,19 @@ def render_svg(rows, title: str) -> str:
         desc = alt_text(title, [])
     else:
         h = layout(nodes)
-        w = layout.width
         body = [f'<text x="16" y="26" font-size="16" font-weight="700" fill="{INK}">{escape(title)}</text>']
         for n in nodes:
             if n.parent:
                 body.append(_ribbon(n.parent, n))
+        for n in nodes:                       # dotted leader from the bar to its label
+            x0, cy, x1 = n.x + n.w + 4, n.y + BAR / 2, n.lbox[0] - 3
+            if x1 - x0 > 6:
+                body.append(f'<line x1="{_f(x0)}" y1="{_f(cy)}" x2="{_f(x1)}" y2="{_f(cy)}" '
+                            f'stroke="#c3ccd5" stroke-width="1" stroke-dasharray="1.5 3"/>')
         for n in nodes:
             fill = "url(#hatch)" if n.hatch else n.colour
             stroke = f' stroke="{C_ACTIVE}" stroke-width="1"' if n.hatch else ""
-            body.append(f'<rect x="{_f(n.x)}" y="{_f(n.y)}" width="{NODE_W}" height="{_f(n.h)}" fill="{fill}"{stroke} rx="2"/>')
+            body.append(f'<rect x="{_f(n.x)}" y="{_f(n.y)}" width="{_f(n.w)}" height="{_f(n.h)}" fill="{fill}"{stroke} rx="2"/>')
         for n in nodes:
             x0, y0, x1, y1 = n.lbox
             body.append(f'<rect class="halo" data-node="{n.key}" x="{_f(x0)}" y="{_f(y0)}" width="{_f(x1 - x0)}" '

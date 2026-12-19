@@ -257,6 +257,12 @@ class LabelLayoutTests(unittest.TestCase):
             for kb, b in boxes[i + 1:]:
                 self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3],
                                  f"labels {ka} and {kb} overlap")
+        # phone check: an image shown 390px wide must keep every label at 11px or more
+        scale = 390 / vb[2]
+        for el in root.iter(ns + "text"):
+            if el.get("font-size"):
+                self.assertGreaterEqual(float(el.get("font-size")) * scale, 11.0, "label too small at 390px")
+        self.assertLessEqual(vb[2], 420)
         return svg
 
     def test_fixture_windows_have_clear_labels(self):
