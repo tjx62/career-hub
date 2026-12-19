@@ -1071,6 +1071,11 @@ def _undo_sync(vt: Path, sd: Path, log: list[str], baseline: dict | None) -> int
             b = baseline["companies"][rel]
             if b.get("after") == e.get("after"):
                 log.append(f"left (synced before the migration): vault:{rel}")
+            elif b.get("after") not in e.get("inputs", []):
+                # the note was changed by someone else between the migration and a later sync (which kept
+                # those changes): restoring the migration-time copy would drop them
+                log.append(f"KEPT (changed outside sync-vault after the migration): vault:{rel}")
+                kept += 1
             elif b.get("snapshot_b64") and p.is_file():
                 with jobnote._process_lock(p):      # a later sync changed it: back to the note as migrated
                     data = p.read_bytes()

@@ -536,10 +536,13 @@ class Ledger:
         """A Companies note sync rewrote: keep the note as it was before the FIRST sync write of
         an unbroken chain (a later sync of our own output keeps the original), for `migrate --undo`."""
         comps = self.section.setdefault("companies", {})
-        old = comps.get(rel)
-        prev = old["prev_b64"] if old and old.get("after") == hashlib.sha256(before).hexdigest() \
-            else base64.b64encode(before).decode("ascii")
-        comps[rel] = {"after": hashlib.sha256(after).hexdigest(), "prev_b64": prev}
+        old, sb = comps.get(rel), hashlib.sha256(before).hexdigest()
+        chained = bool(old) and old.get("after") == sb          # nobody touched it since our last write
+        comps[rel] = {"after": hashlib.sha256(after).hexdigest(),
+                      "prev_b64": old["prev_b64"] if chained else base64.b64encode(before).decode("ascii"),
+                      # sha of the note before each sync write in this unbroken chain (a change made by
+                      # anyone else in between starts a new chain)
+                      "inputs": (old.get("inputs", []) + [sb]) if chained else [sb]}
         self.section["last_sync"] = now_local()
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

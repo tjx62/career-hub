@@ -175,6 +175,21 @@ class UndoGuards(P2FullUndo):
         self.assertIn("run sync-vault --write to refresh it", out)
         self.assertTrue((self.vault / "Career Dashboard.md").exists())
 
+    def test_user_prose_added_after_migration_survives_undo(self):
+        self.sync()
+        comp_path = self.vault / "Companies" / "Example Cloud Co.md"
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        run(*self.args, "--write")
+        stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
+        comp_path.write_text(comp_path.read_text() + "\nMy own research on this company.\n")
+        note = next((self.vault / "Jobs").glob("J-001*"))
+        note.write_text(note.read_text().replace("status: matrix", "status: tailored", 1))
+        self.sync()
+        _, out, _ = run("--to", str(self.vault), "--undo", stamp2)
+        self.assertIn("KEPT (changed outside sync-vault after the migration)", out)
+        self.assertIn("My own research on this company.", comp_path.read_text())
+        self.assertTrue((self.vault / ".career" / "migration" / stamp2 / "manifest.json").exists())
+
     def test_baseline_is_recorded_from_an_existing_ledger(self):
         import json
         m = json.loads((self.vault / ".career" / "migration" / self.stamp / "manifest.json").read_text())
