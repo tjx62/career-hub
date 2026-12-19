@@ -233,10 +233,11 @@ class Round2(Base):
         with self.assertRaises(backup.BackupError):
             backup.run_backup(v, push=False)
 
+    @unittest.skipIf(os.name == "nt", "needs a case-sensitive FS: example vault has Jobs/, test adds jobs/")
     def test_G03_deleted_raw_tracker_in_history_blocks_backup(self):
         v = self.vault()
         backup.init_repo(v)
-        (v / "jobs").mkdir(exist_ok=True)
+        (v / "jobs").mkdir()
         (v / "jobs" / "tracker.md").write_text("x")
         self.git(v, "add", "-f", "-A")
         self.git(v, "commit", "-m", "one")
