@@ -36,7 +36,7 @@ from pathlib import Path
 from engine import jobnote, schema
 from engine.paths import Home
 from engine.tracker import URL_RE, Row, parse_tracker
-from engine import vault_sync
+from engine import tracker_ops, vault_sync
 from engine.vault_sync import comp_max_k
 
 MIG_DIR = Path(".career") / "migration"
@@ -45,7 +45,7 @@ SKIP_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".py", ".pyc"}      # legacy scripts: reported, not copied
 STATE_JSON_GLOB = "*.json"
 _SENSITIVE = re.compile(r"negotiat|offer|private|evidence|salary|compensation|floor|ingest|[-_.]state\b"
-                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$", re.I)
+                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$|\.toml|(?<![\w])[^/\\\s@]+@(?!\d+x\b)[^/\\\s]+\.[a-z]{2,}|%40", re.I)
 SHARED_CONFIG_KEYS = {"engine": ("max_pages",), "jobs": ("save_jd",)}     # the only keys the vault may hold
 STATE_TREES = ("jd-evidence", "evidence")
 MONTHS = {m: i for i, m in enumerate(
@@ -262,26 +262,32 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     # only a LABELLED date counts as the discovery date; "apply by 2027-01-01" in Next action is
     # a deadline, not when the posting was found
     found, explicit = _parse_date(_found_text(row.cells[6] + " | " + notes_cell), refd)
-    found_explicit = found is not None and explicit
     if found is not None and found > date.fromisoformat(today):
         found, explicit = None, False        # a "found" date in the future is not a discovery date
+    found_explicit = found is not None and explicit
     estimated = not explicit
     weak = False
     if found is None:
         found = first_seen or tracker_day
         weak = first_seen is None      # no date in the row, no git history: only the tracker file date
     applied_raw = _blank(row.cells[7])
-    negated = bool(re.search(r"\b(?:not|never|no|n/a)\b", applied_raw, re.I))
+    _neg_src = re.sub(r"\bno\s+(?:response|reply|answer|callback|update|news|feedback|word)\b"
+                      r"|n['\u2019]t\s+(?:hear|heard|select|chosen|choose|respond|reply|get|got|receive|make|pick|move|proceed)"
+                      r"|\bnot\s+(?:selected|hired|chosen|moving|proceeding|picked)", " ", applied_raw, flags=re.I)
+    negated = bool(re.search(r"\b(?:not|never|no|n/a|deadline|due|by|before)\b|n['\u2019]t\b", _neg_src, re.I))
     # a guessed discovery date (tracker mtime) is never a lower bound for year rollover
     applied_d, _ = (None, False) if negated else _parse_date(
-        applied_raw, refd, not_before=found if found_explicit else None)
+        applied_raw, refd, not_before=found if found_explicit else first_seen)
     applied = applied_d.isoformat() if applied_d else ""
     leftover = ""
     if applied_raw:       # remove only the ONE date that was read; a second date must stay visible
         leftover = _ISO.sub(" ", applied_raw, count=1) if _ISO.search(applied_raw) else _MD.sub(" ", applied_raw, count=1)
     # no date at all, or text/digits beyond the one date we took (two dates, "Nov 7, 25"): keep the
     # original words and ask for review rather than trusting a partial read
-    applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)))
+    _filler = {"applied", "on", "via", "sent", "submitted", "date", "at", "the", "in", "th", "st", "nd", "rd"}
+    _words = [w for w in re.findall(r"[^\W\d_']+|[^\w\s()\-,.:;/']", leftover) if w.lower() not in _filler]
+    # a date with words around it ("withdrew after referral") keeps the original text too
+    applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)) or bool(_words))
     if applied_d and found > applied_d:
         found, estimated = applied_d, True
     reached, why = _backfill(row, applied)
@@ -575,13 +581,16 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         # the vault is committed: only these named, harmless keys may go there; every other key
         # (an email, a floor, anything unknown) stays in the local config
         scalar = lambda v: isinstance(v, (bool, int, float, str))     # a nested table never rides along
-        shared = {t: {k: v for k, v in cfg[t].items() if k in keys and scalar(v)}
+        shared_ok = {"save_jd": lambda v: isinstance(v, bool),
+                     "max_pages": lambda v: isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 20}
+        shared = {t: {k: v for k, v in cfg[t].items() if k in keys and scalar(v) and shared_ok[k](v)}
                   for t, keys in SHARED_CONFIG_KEYS.items() if isinstance(cfg.get(t), dict)}
         shared = {t: v for t, v in shared.items() if v}
         local = {k: v for k, v in cfg.items() if isinstance(v, dict) and k not in SHARED_CONFIG_KEYS}
         for t, keys in SHARED_CONFIG_KEYS.items():
             if isinstance(cfg.get(t), dict):
-                rest = {k: v for k, v in cfg[t].items() if k not in keys or not scalar(v)}
+                rest = {k: v for k, v in cfg[t].items()
+                        if k not in keys or not (scalar(v) and shared_ok[k](v))}
                 if rest:
                     local[t] = rest
         for k, v in cfg.items():
@@ -611,13 +620,18 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             plan.unrecognised.append("jobs/" + p.name + ("/" if p.is_dir() else ""))
 
     # ---- id counter, review list
+    for _n in existing.values():          # ids already in the destination are used too
+        try:
+            max_n = max(max_n, schema.id_number(_n.id) or 0)
+        except ValueError:
+            plan.dest_errors.append(f"{_n.id[:20]}...: not a usable job id")
     want = {"schema": schema.SCHEMA_VERSION, "next_id": max_n + 1}
     a = Action("schema", "vault", ".career/schema.json", data=json.dumps(want, indent=2).encode() + b"\n")
     _classify(a)
     if (vt / a.rel).exists():
         prev = (vt / a.rel).read_bytes()
         try:
-            cur = json.loads(prev.decode("utf-8"))
+            cur = json.loads(prev.decode("utf-8"), object_pairs_hook=tracker_ops._no_dup_keys)
         except ValueError:
             cur = None
         if not isinstance(cur, dict):

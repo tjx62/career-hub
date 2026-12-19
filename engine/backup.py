@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -75,6 +76,10 @@ def load_settings(vault: Path) -> dict:
     if "filters" in data:
         raise BackupError(f"{cfg} has a [filters] table (comp floor / excludes are private); move it to the "
                           "local config in the state dir before backing up")
+    from engine.paths import shared_config_problem
+    prob = shared_config_problem({k: v for k, v in data.items() if k != "filters"})
+    if prob:
+        raise BackupError(f"{cfg}: {prob}")
     if "backup" in data and not isinstance(data["backup"], dict):
         raise BackupError("[backup] must be a single table")
     b = data.get("backup", {})
@@ -90,8 +95,16 @@ def load_settings(vault: Path) -> dict:
     return out
 
 
+def _refuse_workspace(vault: Path) -> None:
+    """A legacy workspace (raw tracker, career.toml) is not a vault: never put it under backup."""
+    if (vault / "jobs" / "tracker.md").exists():
+        raise BackupError(f"{vault} looks like a legacy workspace (jobs/tracker.md), not a "
+                          "migrated vault; run `career migrate` first and back up the vault")
+
+
 def init_repo(vault: Path, write: bool = True) -> list[str]:
     """git init inside the vault + install the allowlist .gitignore. Never adds a remote."""
+    _refuse_workspace(vault)
     out = []
     if is_repo_root(vault):
         out.append("already a git repo (nothing to init)")
@@ -120,6 +133,13 @@ PROBE_IGNORED = ("career.toml", "nested/career.toml", "Offers/o.md", "nested/Off
                  "unlisted.json", "secrets.txt", "x.docx")
 PROBE_KEPT = ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", ".career/schema.json",
               "Reports/pipeline-all.svg")
+
+
+def _was_private(path: str) -> bool:
+    """History entries that are not forbidden by name today but were never meant to be pushed."""
+    p = path.replace("\\", "/").lower()
+    return (p.endswith("jobs/tracker.md") or p.rsplit("/", 1)[-1].startswith("career.toml")
+            or bool(re.search(r"[^/@]+@(?!\d+x\b)[^/]+\.[a-z]{2,}", p.rsplit("/", 1)[-1])))
 
 
 def _unfinished_op(vault: Path) -> str | None:
@@ -173,8 +193,13 @@ def _preflight(vault: Path) -> None:
     elif _git(vault, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0:
         # there IS history but it could not be listed: never treat that as "nothing to check"
         raise BackupError(f"git could not list the history ({(hist.stderr or '').strip()[:120]}); refusing to back up")
+    # a floor / private key removed from the shared config LATER is still in the pushed history
+    old = _git(vault, "log", "-p", "--format=", "HEAD", "--", ".career/config.toml", check=False)
+    if old.returncode == 0 and re.search(r"(?mi)^[+-](?!\s*#).*(\[filters|filters\s*[.=]|comp_?floor|ingest_email|\bfloor\s*=|exclude)", old.stdout):
+        raise BackupError(".career/config.toml held private keys (a [filters] table, floor or email) earlier in "
+                          "this repo's history, and history is pushed; start a fresh repo or rewrite history")
     for f in sorted({f.strip("\n") for f in seen if f.strip("\n")}):
-        if _forbidden(f):
+        if _forbidden(f) or _was_private(f):
             raise BackupError(f"'{f}' is in this repo's tracked files or history but must never "
                               "be backed up; removing it from the index is not enough, because "
                               "history is pushed. Rewrite history or start a fresh repo")
@@ -245,6 +270,7 @@ def _push(vault: Path, settings: dict, write: bool, res: Result) -> None:
 def run_backup(vault: Path, write: bool = True, push: bool = True,
                message: str = "career: backup") -> Result:
     res = Result()
+    _refuse_workspace(vault)
     _preflight(vault)
     settings = load_settings(vault)      # a broken [backup] config stops us BEFORE anything is committed
     _commit(vault, message, write, res)
