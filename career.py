@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · outcome · check · sync-vault.
+Commands: init · compose · verify · add · status · outcome · check · sync-vault · report.
 `add`, `status` and `outcome` read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import paths  # noqa: E402
+from engine import report  # noqa: E402
 from engine import schema as schema_mod  # noqa: E402
 from engine import tracker as tracker_mod  # noqa: E402
 from engine import tracker_ops  # noqa: E402
@@ -223,6 +224,29 @@ def cmd_sync_vault(args) -> int:
     return 0
 
 
+def cmd_report(args) -> int:
+    """Pipeline KPIs + Sankey SVGs (Reports/pipeline-*.svg); dry-run unless --write."""
+    home = get_home(args)
+    vault = resolve_vault(args, load_config(home), home=home)
+    try:
+        ctx = vs.load_context(home, vault)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    today = vs.today_local()
+    for key, title, days in report.WINDOWS:
+        k = report.kpis(report.select(ctx.rows, today, days))
+        cells = "  ".join(f"{label}: {value}" for label, value, _ in report.kpi_cells(k))
+        print(f"{title} ({k.found} found, {k.applied} applied)  {cells}")
+    log = []
+    skipped = vs.sync(ctx, write=args.write, log=log, only=(report.REPORT_DIR + "/",))
+    for line in log:
+        print(line)
+    print(f"{'written' if args.write else 'dry-run'}: {skipped} hand-edit skip(s); "
+          "run sync-vault to refresh the dashboard card")
+    return 0
+
+
 def cmd_check_jd(args) -> int:
     """check-jd: hygiene-check a job posting (canary + injection firewall). dry-run default."""
     from engine import posting_hygiene as ph
@@ -390,6 +414,13 @@ def main(argv=None) -> int:
     p.add_argument("--vault")
     p.add_argument("--write", action="store_true", help="apply changes (default: dry-run)")
     p.set_defaults(func=cmd_sync_vault)
+
+    p = sub.add_parser("report", help="pipeline KPIs + Sankey SVGs for 30d/90d/all time (dry-run by default)")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.add_argument("--write", action="store_true", help="write Reports/pipeline-*.svg (default: dry-run)")
+    p.set_defaults(func=cmd_report)
 
     args = ap.parse_args(argv)
     return args.func(args)
