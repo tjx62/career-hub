@@ -96,25 +96,31 @@ def counter_floor(vault: Path) -> int:
         raise OpsError(f"{f} is not a JSON object; fix or restore it (it holds the id counter)")
     if data.get("schema") not in (None, schema.SCHEMA_VERSION):
         raise OpsError(f"{f}: unsupported schema {data.get('schema')!r}")
-    n = data.get("next_id")
-    return max(0, n - 1) if isinstance(n, int) and not isinstance(n, bool) else 0
+    if "next_id" not in data:
+        return 0
+    n = data["next_id"]
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise OpsError(f"{f}: next_id must be a positive whole number, not {n!r}")
+    return n - 1
 
 
 def _bump_counter(vault: Path, number: int) -> None:
     """Record that `number` was issued: next_id only ever goes up (travels with the vault)."""
     f = Path(vault) / ".career" / "schema.json"
     try:
-        data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-        if not isinstance(data, dict):
-            return
-        cur = data.get("next_id")
-        if isinstance(cur, int) and not isinstance(cur, bool) and cur > number:
-            return
-        data = {"schema": schema.SCHEMA_VERSION, **data, "next_id": number + 1}
         f.parent.mkdir(parents=True, exist_ok=True)
-        jobnote.atomic_write(f, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
-    except (OSError, ValueError):
-        pass     # the lock files and the notes still protect the id; never fail the add for this
+        with jobnote._process_lock(f):        # re-read under the lock: the counter only ever goes up
+            data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+            if not isinstance(data, dict):
+                return
+            cur = data.get("next_id")
+            if isinstance(cur, int) and not isinstance(cur, bool) and cur > number:
+                return
+            data = {"schema": schema.SCHEMA_VERSION, **data, "next_id": number + 1}
+            jobnote.atomic_write(f, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+    except (OSError, ValueError, jobnote.JobNoteError):
+        print("warning: could not update the id counter in .career/schema.json "
+              "(the id is still protected by the note and this machine's claim)", file=__import__("sys").stderr)
 
 
 def next_id(vault: Path, locks_dir: Path) -> str:
@@ -142,6 +148,9 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
     idx = _index(vault, strict=True)
     warnings: list[str] = []
 
+    from engine import vault_sync     # vault-bound text never carries e-mails, phones or local paths
+    company, role, url = (vault_sync.redact(x or "") for x in (company, role, url))
+    next_action = vault_sync.redact(next_action or "")
     dup = idx.find_duplicate(company, role, url)
     if dup:
         raise OpsError(f"dedupe: {dup.id} already covers {company!r} / {role!r} / {url} — "

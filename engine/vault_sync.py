@@ -183,7 +183,7 @@ def jobs_hash(jobs_dir: Path, settings_file: Path | None = None) -> str:
     """sha256 over every Jobs/J-*.md (name + bytes, sorted), plus Career Settings.md when given
     (the queue depends on it): what the footnote stamps, so a settings change makes it stale."""
     h = hashlib.sha256()
-    for p in sorted(Path(jobs_dir).glob("J-*.md")):
+    for p in jobnote.list_job_files(jobs_dir):
         h.update(p.name.encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
     if settings_file is not None and Path(settings_file).is_file():
         h.update(b"settings\0" + Path(settings_file).read_bytes())
@@ -449,7 +449,8 @@ def apply_company_block(text: str, block_content: str) -> tuple[str, str]:
     # is the person's own text or table
     body_lines = [l for l in m.group(1).splitlines() if l.strip()]
     prose = [l for l in body_lines if not l.lstrip().startswith("|")]
-    if body_lines and not body_lines[0].lstrip().lower().startswith("| date"):
+    legacy_head = re.sub(r"\s+", "", "| Date | Role (ID) | Variant | Status | Outcome |").lower()
+    if body_lines and re.sub(r"\s+", "", body_lines[0]).lower() != legacy_head:
         prose = prose or body_lines[:1]
     if prose:
         raise CompanyBlockError("the 'Application record' section holds your own text; add the "
@@ -670,7 +671,7 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             log.append(f"SKIP Companies/{note.name}: {exc}")
             skipped += 1
             continue
-        if new_text == text:
+        if new_text == text or what.endswith("(skipped)"):
             log.append(f"OK   Companies/{note.name}: {what or 'already current'}")
             continue
         if write:

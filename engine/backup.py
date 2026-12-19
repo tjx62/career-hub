@@ -72,7 +72,11 @@ def load_settings(vault: Path) -> dict:
     except (OSError, ValueError) as e:
         # fail closed: a config we cannot read must not silently turn into defaults (a wrong remote)
         raise BackupError(f"{cfg} is not readable TOML ({e.__class__.__name__}); fix it before backing up") from None
-    b = data.get("backup", {}) if isinstance(data.get("backup"), dict) else {}
+    if "backup" in data and not isinstance(data["backup"], dict):
+        raise BackupError("[backup] must be a single table")
+    b = data.get("backup", {})
+    if "remote" in b and not (isinstance(b["remote"], str) and b["remote"].strip()):
+        raise BackupError("[backup] remote must be the name of a git remote (non-empty text)")
     out = {"auto_commit": b.get("auto_commit", True), "auto_push": b.get("auto_push", False),
            "remote": b.get("remote") or None}
     for k in ("auto_commit", "auto_push"):

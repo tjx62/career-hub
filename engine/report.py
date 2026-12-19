@@ -188,7 +188,7 @@ def build_nodes(rows) -> list[Node]:
             if kind == "active" and stop == 3:
                 label = "Open offer"
             if kind == "not-selected":
-                sub = {0: "before applying", 1: "at screen stage", 2: "after interview", 3: "offer rescinded"}[stop]
+                sub = {0: "before applying", 1: "before interview", 2: "after interview", 3: "offer rescinded"}[stop]
             add(Node(f"x{stop}-{kind}", col, label, n, colour, sym, sub, hatch=(kind == "active")), parent)
 
     n_not_applied = counts.get((0, "not-applied"), 0)

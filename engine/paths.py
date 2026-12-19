@@ -73,6 +73,10 @@ class Home:
         sd = self._state_dir if self._state_dir is not None else default_state_dir()
         # floor, offers, evidence and agent state must never land in the vault (its git history)
         rs, rv = Path(os.path.realpath(sd)), Path(os.path.realpath(self.root))   # through links too
+        repo = Path(os.path.realpath(Path(__file__).resolve().parent.parent))
+        if rs == repo or repo in rs.parents:
+            raise SystemExit(f"the state dir {sd} is inside the engine checkout (a public repo); "
+                             "set CAREER_STATE_DIR to a private folder elsewhere")
         if rs == rv or rv in rs.parents:
             raise SystemExit(f"the state dir {sd} is inside the vault {self.root}; set "
                              "CAREER_STATE_DIR to a folder outside the vault (private data stays local)")
@@ -117,7 +121,12 @@ class Home:
         cfg: dict = {}
         for f in self.config_files():
             if f.exists():
-                for k, v in tomllib.loads(f.read_text(encoding="utf-8")).items():
+                loaded = tomllib.loads(f.read_text(encoding="utf-8"))
+                if self.is_vault and f == self.durable_dir / "config.toml" and "filters" in loaded:
+                    # the vault is committed: a floor / exclude list must live in the local config
+                    raise SystemExit(f"{f} has a [filters] table (comp floor / excludes are private): "
+                                     f"move it to {self.local_config_file}")
+                for k, v in loaded.items():
                     if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                         cfg[k] = {**cfg[k], **v}
                     else:
@@ -139,22 +148,29 @@ def _warn(msg: str) -> None:
 
 def find_home(arg: str | None = None, home_arg: str | None = None) -> Home:
     """Resolve the home. `arg` is the deprecated --workspace; `home_arg` is --home."""
-    if home_arg:
-        h = as_home(home_arg)
-        if not h.is_vault and not ((h.root / "career.toml").exists() or (h.root / "jobs").is_dir()):
-            raise SystemExit(f"{h.root} is neither a vault (no .career/ folder) nor an old-style "
-                             "workspace (no career.toml or jobs/); pass the vault root as --home")
+    def checked(p) -> Home:
+        h = as_home(p)
+        if not h.is_vault:
+            try:    # exact names (a case-insensitive disk would let Jobs/ pass for jobs/)
+                names = set(os.listdir(h.root))
+            except OSError:
+                names = set()
+            if "career.toml" not in names and "jobs" not in names:
+                raise SystemExit(f"{h.root} is neither a vault (no .career/ folder) nor an old-style "
+                                 "workspace (no career.toml or jobs/); pass the vault root")
         return h
+    if home_arg:
+        return checked(home_arg)
     if arg:
         _warn("--workspace is deprecated; use --home (the vault root)")
-        return as_home(arg)
+        return checked(arg)
     env = os.environ.get("CAREER_VAULT")
     if env:
-        return as_home(env)
+        return checked(env)
     env = os.environ.get("CAREER_HOME")
     if env:
         _warn("$CAREER_HOME is deprecated; use $CAREER_VAULT (the vault root)")
-        return as_home(env)
+        return checked(env)
     for base in [Path.cwd(), *Path.cwd().parents]:
         if is_vault_root(base) or (base / "career.toml").exists():
             return as_home(base)

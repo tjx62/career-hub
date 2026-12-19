@@ -175,8 +175,10 @@ def _found_text(text: str) -> str:
     return " ".join(m.group(1) for m in _FOUND_LABEL.finditer(text or ""))
 
 
-def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
-    """First date in text -> (date, explicit_iso). 'Dec 2' gets a year relative to ref."""
+def _parse_date(text: str, ref: date, not_before: date | None = None) -> tuple[date | None, bool]:
+    """First date in text -> (date, explicit_iso). 'Dec 2' gets a year relative to ref; with
+    `not_before` (e.g. the found date) a yearless date that would land more than a month before it
+    moves to the next year ('Jan 2' after a December discovery)."""
     m = _ISO.search(text or "")
     if m:
         try:
@@ -195,6 +197,11 @@ def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
             try:
                 d = d.replace(year=year - 1)
             except ValueError:      # Feb 29 in a non-leap year
+                return None, False
+        if not m.group(3) and not_before is not None and d < not_before - timedelta(days=31):
+            try:
+                d = d.replace(year=d.year + 1)
+            except ValueError:
                 return None, False
         return d, bool(m.group(3))
     return None, False
@@ -263,9 +270,11 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         found = first_seen or tracker_day
         weak = first_seen is None      # no date in the row, no git history: only the tracker file date
     applied_raw = _blank(row.cells[7])
-    applied_d, _ = _parse_date(applied_raw, refd)
+    applied_d, _ = _parse_date(applied_raw, refd, not_before=found)
     applied = applied_d.isoformat() if applied_d else ""
-    leftover = _MD.sub(" ", _ISO.sub(" ", applied_raw), count=1) if applied_raw else ""
+    leftover = ""
+    if applied_raw:       # remove only the ONE date that was read; a second date must stay visible
+        leftover = _ISO.sub(" ", applied_raw, count=1) if _ISO.search(applied_raw) else _MD.sub(" ", applied_raw, count=1)
     # no date at all, or text/digits beyond the one date we took (two dates, "Nov 7, 25"): keep the
     # original words and ask for review rather than trusting a partial read
     applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)))
@@ -283,11 +292,13 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         why = f"{why}; {extra}" if why else extra
     comp = _blank(row.cells[3])
     fields: dict = {
-        "schema": schema.SCHEMA_VERSION, "id": row.id, "company": row.company, "role": row.role,
+        "schema": schema.SCHEMA_VERSION, "id": row.id, "company": vault_sync.redact(row.company),
+        "role": vault_sync.redact(row.role),
     }
-    lane = _blank(row.cells[4])
+    lane = vault_sync.redact(_blank(row.cells[4]))
     if lane:
         fields["lane"] = lane
+    comp = vault_sync.redact(comp)
     if comp:
         fields["comp"] = comp
         mx = comp_max_k(comp)
@@ -465,7 +476,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         if why:
             plan.review.append((row.id, why))
         have = existing.get(row.id)
-        rel = "Jobs/" + jobnote.note_filename(row.id, row.company, row.role)
+        rel = "Jobs/" + jobnote.note_filename(row.id, fields["company"], fields["role"])
         if have is None:
             if (vt / rel).exists():
                 plan.skipped.append(f"{row.id}: {rel} exists but is not a readable job note; left alone")
@@ -606,6 +617,11 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         if not isinstance(cur, dict):
             a.state = "differs"
             plan.note_conflicts.append(".career/schema.json is not a JSON object; kept (fix it by hand)")
+        elif "next_id" in cur and not (isinstance(cur["next_id"], int) and not isinstance(cur["next_id"], bool)
+                                       and cur["next_id"] >= 1):
+            a.state = "differs"
+            plan.skipped.append(".career/schema.json: next_id is not a positive whole number (the id counter "
+                                "cannot be trusted; fix it first)")
         elif cur.get("schema") not in (None, schema.SCHEMA_VERSION):
             a.state = "differs"
             plan.note_conflicts.append(".career/schema.json has an unsupported schema version; kept (the id "
@@ -715,7 +731,7 @@ def _install(dest: Path, data: bytes, mode: int | None = None) -> None:
         except FileExistsError:
             raise MigrateError(f"{dest}: appeared while migrating; left alone") from None
         except OSError:
-            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY)   # no hard links here
+            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode if mode is not None else 0o600)   # no hard links here
             try:
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)

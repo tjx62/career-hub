@@ -173,9 +173,13 @@ def _plain_scalar(s: str) -> str:
         rest = s[close + 1:].strip()
         if rest and not rest.startswith("#"):
             raise SettingsError(f"unexpected text after a quoted value: {s!r}")
+        if "\\" in s[1:close] and s[0] == '"':
+            raise SettingsError(f"escape sequences in {s!r} are not supported; write the name plainly")
         return s[1:close]
     # an unquoted scalar ends at a YAML comment (" #"): "- Acme # no consulting" is Acme
     val = re.split(r"\s+#", s, maxsplit=1)[0].strip()
+    if ": " in val or val.endswith(":"):
+        raise SettingsError(f"{val!r} looks like a mapping, not a company name; quote it if the colon is part of the name")
     if val[:1] in ("[", "{", "&", "*", "!", "|", ">"):
         raise SettingsError(f"unsupported value {val!r}: use one plain company name per line")
     return val

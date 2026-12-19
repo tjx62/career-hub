@@ -178,15 +178,21 @@ class MigrateInputs(MigrateCase):
     def test_B08_failed_fallback_write_leaves_no_stub(self):
         dest = self.vault / "x.md"
         dest.parent.mkdir(parents=True)
-        real_open = os.fdopen
+        real = os.fdopen
+        calls = []
 
-        def boom(fd, *a, **k):
+        def second_fails(fd, *a, **k):
+            calls.append(fd)
+            if len(calls) == 1:
+                return real(fd, *a, **k)          # the temp file is written normally
             os.close(fd)
-            raise OSError("disk full")
-        with mock.patch.object(os, "link", side_effect=OSError("no hard links")), \
-                mock.patch.object(os, "fdopen", boom):
+            raise OSError("disk full")            # the exclusive-create fallback dies mid-write
+        with mock.patch.object(os, "link", side_effect=OSError("no hard links")) as link, \
+                mock.patch.object(os, "fdopen", second_fails):
             with self.assertRaises(OSError):
                 migrate._install(dest, b"data")
+        self.assertTrue(link.called)
+        self.assertEqual(len(calls), 2)
         self.assertFalse(dest.exists())
 
     def test_M06_template_counter_is_raised_and_undo_restores_it(self):
@@ -648,7 +654,7 @@ class Round2(Tmp):
                             "--comp", "$100K", "--lane", "x", "--url", "https://boards.example.com/t/1", "--home", str(v)],
                            capture_output=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(list((v / "Jobs").glob("J-* *.md")))
+        self.assertTrue(list((v / "Jobs").glob("J-* 東京*.md")))
 
     def test_R2_14_state_files_are_created_private(self):
         p = self.tmp / "f"
@@ -729,8 +735,12 @@ class Round2(Tmp):
 
     def test_R2_26_the_same_vault_shares_id_claims_from_any_layout(self):
         import career as c
-        a = c._locks_dir(Home(self.tmp / "V", "vault", self.tmp / "st"), self.tmp / "V")
-        self.assertIn("locks", str(a))
+        vault = self.tmp / "V"
+        vault.mkdir()
+        with mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.tmp / "st")}):
+            as_vault = c._locks_dir(Home(vault, "vault"), vault)
+            as_legacy = c._locks_dir(Home(self.tmp / "ws", "legacy"), vault)
+        self.assertEqual(as_vault, as_legacy)
 
     def test_R2_44_accepted_outcome_implies_the_offer_stage(self):
         from engine import report
@@ -777,6 +787,150 @@ class Round2(Tmp):
         backup._commit(v, "m", False, res)
         self.assertFalse(any(l.strip().startswith("s/") or l.strip() == "old.md" for l in res.lines), res.lines)
         self.assertTrue(all("J-001" in l or "changed file" in l for l in res.lines), res.lines)
+
+
+class Round3(Tmp):
+    def test_R3_01_a_table_with_other_columns_is_never_wrapped(self):
+        text = "# Co\n\n## Application record\n\n| Date | Contact | Follow-up |\n|---|---|---|\n| 1 | Jo | call |\n"
+        with self.assertRaises(vs.CompanyBlockError):
+            vs.apply_company_block(text, f"{vs.BEGIN}\nX\n{vs.END}")
+
+    def test_R3_03_a_tenth_unnamed_tracker_column_is_refused(self):
+        p = self.tmp / "t.md"
+        p.write_text("| ID | Company | Role | Comp | Lane variant | Status | Next action | Applied date | Notes | |\n"
+                     "|---|---|---|---|---|---|---|---|---|---|\n"
+                     "| J-001 | A | B | | | matrix | | | n | Offer $181K |\n", encoding="utf-8")
+        self.assertTrue(any(c == "E-HEADER" for _, c, _ in tracker.parse_tracker(p).errors))
+
+    def test_R3_04_structured_fields_and_file_names_are_redacted(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Dev (apply via jobs" + "@" + "company.example)", "", "", "matrix", "", "", ""])
+        f, *_ = migrate.build_note(row, datetime.date(2026, 10, 1), None, "2026-12-18", datetime.date(2026, 10, 1))
+        self.assertNotIn("jobs" + "@" + "company.example", f["role"])
+
+    def test_R3_05_add_redacts_before_dedupe_and_storage(self):
+        vault, locks = self.tmp / "v", self.tmp / "l"
+        vault.mkdir()
+        ops.add_job(vault, locks, "Co", "Eng", "", "x", "https://b.example.com/p?email=alice@example.org", settings=settings())
+        with self.assertRaises(ops.OpsError):       # the same posting again is a duplicate, not a leak
+            ops.add_job(vault, locks, "Co", "Eng", "", "x", "https://b.example.com/p?email=alice@example.org", settings=settings())
+        self.assertNotIn("alice@example.org", next((vault / "Jobs").glob("J-*.md")).read_text(encoding="utf-8"))
+
+    def test_R3_07_floor_in_the_shared_config_is_refused(self):
+        v = self.tmp / "V"
+        (v / ".career").mkdir(parents=True)
+        (v / ".career" / "config.toml").write_text("[filters]\ncomp_floor = 177\n")
+        with self.assertRaises(SystemExit):
+            Home(v, "vault", self.tmp / "st").load_config()
+
+    def test_R3_08_remote_false_and_backup_array_are_refused(self):
+        v = self.tmp / "V"
+        (v / ".career").mkdir(parents=True)
+        for body in ("[backup]\nauto_push = true\nremote = false\n", "[[backup]]\nauto_push = true\n"):
+            (v / ".career" / "config.toml").write_text(body)
+            with self.assertRaises(backup.BackupError):
+                backup.load_settings(v)
+
+    def test_R3_09_fallback_install_is_private(self):
+        p = self.tmp / "f"
+        with mock.patch.object(os, "link", side_effect=OSError("no hard links")):
+            migrate._install(p, b"x", mode=0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+
+    def test_R3_10_mapping_shaped_and_escaped_exclusions_are_refused(self):
+        for item in ("- Acme: former employer", '- "Acme\\u0020Corp"'):
+            with self.assertRaises(SettingsError):
+                parse_settings_text(SETTINGS % ("\n  " + item))
+
+    def test_R3_11_every_home_route_is_validated(self):
+        from engine import paths
+        v = self.tmp / "V"
+        (v / ".career").mkdir(parents=True)
+        (v / "Resume").mkdir()
+        with mock.patch.dict(os.environ, {"CAREER_VAULT": str(v / "Resume")}):
+            with self.assertRaises(SystemExit):
+                paths.find_home()
+
+    def test_R3_12_state_dir_inside_the_checkout_is_refused_for_commands(self):
+        v = self.tmp / "V"
+        (v / ".career").mkdir(parents=True)
+        with self.assertRaises(SystemExit):
+            Home(v, "vault", REPO / "examples" / "state").state_dir
+
+    def test_R3_13_unreadable_jobs_dir_is_not_an_empty_pipeline(self):
+        with mock.patch("os.listdir", side_effect=PermissionError("denied")):
+            with self.assertRaises(PermissionError):
+                jobnote.build_index(self.tmp)
+        self.assertEqual(jobnote.list_job_files(self.tmp / "nope"), [])
+
+    def test_R3_16_conflicting_home_and_vault_are_refused(self):
+        import argparse
+        import career as c
+        a, b = self.tmp / "a", self.tmp / "b"
+        (a / ".career").mkdir(parents=True)
+        b.mkdir()
+        with self.assertRaises(SystemExit):
+            c.resolve_vault(argparse.Namespace(vault=str(b)), {}, home=Home(a, "vault"))
+
+    def test_R3_18_counter_below_the_legacy_tracker_does_not_unlock_add(self):
+        ws = self.tmp / "ws"
+        shutil.copytree(REPO / "examples" / "workspace", ws)
+        vault = self.tmp / "V"
+        (vault / ".career").mkdir(parents=True)
+        (vault / ".career" / "schema.json").write_text('{"schema": 1, "next_id": 2}')
+        (vault / "Career Settings.md").write_text(SETTINGS % "[]", encoding="utf-8")
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "add", "--company", "F", "--role", "E", "--comp", "$1K",
+                            "--lane", "x", "--url", "https://b.example.com/1", "--home", str(ws), "--vault", str(vault)],
+                           capture_output=True, text=True, env={**os.environ, "CAREER_STATE_DIR": str(self.tmp / "st")})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("career migrate", r.stderr)
+
+    def test_R3_19_counter_never_goes_down(self):
+        vault = self.tmp / "v"
+        (vault / ".career").mkdir(parents=True)
+        ops._bump_counter(vault, 26)
+        ops._bump_counter(vault, 25)
+        self.assertEqual(json.loads((vault / ".career" / "schema.json").read_text())["next_id"], 27)
+
+    def test_R3_20_a_text_counter_is_an_error_not_zero(self):
+        vault = self.tmp / "v"
+        (vault / ".career").mkdir(parents=True)
+        (vault / ".career" / "schema.json").write_text('{"schema": 1, "next_id": "100"}')
+        with self.assertRaises(ops.OpsError):
+            ops.counter_floor(vault)
+
+    def test_R3_23_a_january_application_after_a_december_discovery_is_next_year(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "applied", "Posted 2025-12-27", "Jan 2", ""])
+        f, *_ = migrate.build_note(row, datetime.date(2026, 1, 10), datetime.date(2025, 12, 27), "2026-01-10",
+                                   datetime.date(2026, 1, 10))
+        self.assertEqual((f["found"], f["applied"]), ("2025-12-27", "2026-01-02"))
+
+    def test_R3_24_a_second_applied_date_is_not_silently_dropped(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "applied", "", "2026-11-15, 2026-12-02", ""])
+        f, body, why, _ = migrate.build_note(row, datetime.date(2026, 12, 18), None, "2026-12-18", datetime.date(2026, 12, 18))
+        self.assertIn("2026-12-02", body)
+        self.assertIn("not fully understood", why)
+
+    def test_R3_25_missing_posting_file_with_json_still_prints_json(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "check-jd", "--home", str(v), "--json", "--file",
+                            str(self.tmp / "missing.html")], capture_output=True, text=True,
+                           env={**os.environ, "CAREER_STATE_DIR": str(self.tmp / "st")})
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["verdict"], "unverified")
+
+    def test_R3_28_a_skipped_company_note_is_not_modified(self):
+        v = self.tmp / "V"
+        shutil.copytree(REPO / "examples" / "vault", v)
+        note = v / "Companies" / "Plain.md"
+        note.write_text("---\ncompany: Plain\n---\n# Plain\nno record section\n", encoding="utf-8")
+        before = note.read_bytes()
+        vs.sync_companies(vs.load_context(Home(v, "vault", self.tmp / "st"), v), write=True)
+        self.assertEqual(note.read_bytes(), before)
 
 
 # ---------------------------------------------------------------- backup

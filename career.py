@@ -52,8 +52,11 @@ def load_config(home) -> dict:
 
 
 def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | None:
-    v = (getattr(args, "vault", None) or (home.vault_dir if home else None)
-         or cfg.get("vault_dir"))
+    given = getattr(args, "vault", None)
+    if given and home is not None and home.vault_dir is not None and \
+            Path(given).resolve() != home.vault_dir.resolve():
+        raise SystemExit(f"--vault {given} and --home {home.root} are different vaults; pass only one")
+    v = (given or (home.vault_dir if home else None) or cfg.get("vault_dir"))
     if not v:
         if required:
             raise SystemExit("vault dir unknown: pass --vault or set vault_dir in career.toml")
@@ -138,7 +141,11 @@ def cmd_add(args) -> int:
     if floor is not None and (isinstance(floor, bool) or not isinstance(floor, (int, float))):
         print("error: [filters] comp_floor in your career.toml must be a number of $K (e.g. 150)", file=sys.stderr)
         return 2
-    if not home.is_vault and home.tracker_file.is_file() and not tracker_ops.has_counter(vault):
+    legacy_max = 0
+    if not home.is_vault and home.tracker_file.is_file():
+        legacy_max = max((schema_mod.id_number(r.id) or 0 for r in tracker_mod.parse_tracker(home.tracker_file).rows),
+                         default=0)
+    if legacy_max and tracker_ops.counter_floor(vault) < legacy_max:
         # the legacy tracker still holds the real ids (J-001...): a first job note would collide
         print(f"error: {home.tracker_file} is a legacy tracker that has not been migrated into "
               f"{vault}; run `career migrate --from <workspace> --to <vault> --write` first "
@@ -320,7 +327,7 @@ def cmd_check_jd(args) -> int:
         if args.file:
             f = Path(args.file)
             if not f.exists():
-                raise SystemExit(f"file not found: {f}")
+                raise ph.Unverified(f"file not found: {f}")
             data = f.read_bytes()
             sha = __import__("hashlib").sha256(data).hexdigest()
             if f.suffix.lower() == ".pdf":

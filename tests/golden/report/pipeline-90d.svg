@@ -34,7 +34,7 @@
 <text x="259" y="77" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">26% of applied</text>
 <rect x="238" y="88" width="14" height="14.62" fill="#c4553a" rx="2"/>
 <text x="259" y="102" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">✕ Not selected <tspan font-weight="700">4</tspan></text>
-<text x="259" y="117" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">at screen stage</text>
+<text x="259" y="117" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">before interview</text>
 <rect x="238" y="128" width="14" height="3.65" fill="#6b7a8d" rx="2"/>
 <text x="259" y="142" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">– Withdrew <tspan font-weight="700">1</tspan></text>
 <text x="259" y="157" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">you stepped out</text>

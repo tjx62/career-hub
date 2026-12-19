@@ -542,7 +542,7 @@ def create_note_bytes(path, data: bytes) -> None:
             raise JobNoteError(f"{p.name}: already exists") from None
         except OSError:  # filesystem without hard links: exclusive create, never overwrite
             try:
-                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
             except FileExistsError:
                 raise JobNoteError(f"{p.name}: already exists") from None
             try:
@@ -617,11 +617,23 @@ class Index:
         return [n for n in self.notes if n.dedupe_key()[:2] == (c, r)]
 
 
+def list_job_files(d) -> list[Path]:
+    """Every J-*.md directly in d. Unlike Path.glob, a directory that cannot be read raises
+    (an unreadable Jobs/ must never look like an empty pipeline)."""
+    d = Path(d)
+    try:
+        names = os.listdir(d)
+    except FileNotFoundError:
+        return []           # no Jobs/ yet is an empty pipeline; any other failure raises
+    return sorted(d / n for n in names if n.startswith("J-") and n.endswith(".md")
+                  and (d / n).is_file())
+
+
 def build_index(jobs_dir, strict: bool = False) -> Index:
     """Read every ``J-*.md`` in jobs_dir. ``strict`` raises on the first malformed note."""
     d = Path(jobs_dir)
     idx = Index(d)
-    for p in sorted(d.glob("J-*.md")):
+    for p in list_job_files(d):
         try:
             n = read_note(p)
         except (FrontMatterError, OSError) as e:

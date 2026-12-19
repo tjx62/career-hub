@@ -142,8 +142,6 @@ def parse_tracker(path: Path) -> Report:
         rep.error("E-HEADER", "no tracker table header row found")
         return rep
     head = _split_row(lines[header_idx - 1]) or []
-    while head and not head[-1].strip():
-        head.pop()
     if [h.strip().lower() for h in head] != [c.lower() for c in COLUMNS]:
         # cells are read by position: a reordered or renamed header would silently swap fields
         rep.error("E-HEADER", f"header columns {head} do not match the expected {COLUMNS}")
