@@ -386,10 +386,10 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                        + ("" if prior is None and current is None else ""))
     if write:
         ledger.save()
-    # conflict copies anywhere in the vault (D5)
-    for stray in sorted(vault.glob("*.md")):
-        if is_conflict_copy(stray):
-            log.append(f"CONFLICT-COPY suspicious: {stray.name} (review and merge by hand)")
+    # conflict copies anywhere in the vault tree (D5)
+    from engine import paths
+    for stray in paths.find_conflict_copies(vault, is_conflict_copy):
+        log.append(f"CONFLICT-COPY suspicious: {stray.relative_to(vault).as_posix()} (review and merge by hand)")
     return skipped
 
 

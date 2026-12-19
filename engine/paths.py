@@ -1,0 +1,157 @@
+"""Path resolution for the merged layout (P4).
+
+A *home* is the directory the engine works from. Two layouts exist until the P7 cut-over:
+
+- vault  : the Career vault itself. Marked by a hidden `.career/` folder.
+           resume   -> <vault>/Resume          out -> <vault>/Resume/out
+           durable machine files (canary phrases, schema, non-sensitive config)
+                    -> <vault>/.career/
+           local-only machine state (never synced: floor/offers, ingest/board state,
+           sync ledger, JD evidence, locks) -> `state_dir`, outside the vault.
+- legacy : the old private workspace (career.toml + jobs/ + resume/ + out/).
+           Everything stays where it was; state_dir is <ws>/jobs.
+
+Resolution order for `find_home`: explicit flag (--home, or the deprecated --workspace),
+$CAREER_VAULT, deprecated $CAREER_HOME, then walk up from the CWD for a `.career/` folder
+(vault) or a `career.toml` (legacy). The state dir is $CAREER_STATE_DIR, else
+%LOCALAPPDATA%/career-hub, else $XDG_STATE_HOME (~/.local/state)/career-hub.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+DURABLE_DIR = ".career"
+SKIP_DIRS = {".git", ".obsidian", ".trash"}
+
+
+def default_state_dir() -> Path:
+    env = os.environ.get("CAREER_STATE_DIR")
+    if env:
+        return Path(env)
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "career-hub"
+    xdg = os.environ.get("XDG_STATE_HOME")
+    return (Path(xdg) if xdg else Path.home() / ".local" / "state") / "career-hub"
+
+
+def is_vault_root(p: Path) -> bool:
+    return (p / DURABLE_DIR).is_dir()
+
+
+@dataclass(frozen=True)
+class Home:
+    root: Path
+    layout: str  # "vault" | "legacy"
+    _state_dir: Path | None = None
+
+    @property
+    def is_vault(self) -> bool:
+        return self.layout == "vault"
+
+    @property
+    def vault_dir(self) -> Path | None:
+        """The vault this home *is* (None for a legacy workspace; its vault is career.toml's)."""
+        return self.root if self.is_vault else None
+
+    @property
+    def durable_dir(self) -> Path:
+        """Small synced machine files. Legacy keeps them under jobs/."""
+        return self.root / DURABLE_DIR if self.is_vault else self.root / "jobs"
+
+    @property
+    def state_dir(self) -> Path:
+        """Local-only machine state (ingest/board state, ledger, evidence, locks)."""
+        if self._state_dir is not None:
+            return self._state_dir
+        return default_state_dir() if self.is_vault else self.root / "jobs"
+
+    @property
+    def resume_dir(self) -> Path:
+        return self.root / ("Resume" if self.is_vault else "resume")
+
+    @property
+    def out_dir(self) -> Path:
+        return self.resume_dir / "out" if self.is_vault else self.root / "out"
+
+    @property
+    def canary_file(self) -> Path:
+        return self.durable_dir / "canary-phrases.txt"
+
+    @property
+    def evidence_dir(self) -> Path:
+        return self.state_dir / "jd-evidence"
+
+    @property
+    def tracker_file(self) -> Path:
+        return self.root / "jobs" / "tracker.md"
+
+    @property
+    def local_config_file(self) -> Path:
+        """Comp floor / exclude keywords. Legacy: the workspace career.toml itself."""
+        return self.state_dir / "career.toml" if self.is_vault else self.root / "career.toml"
+
+    def config_files(self) -> list[Path]:
+        if self.is_vault:
+            return [self.durable_dir / "config.toml", self.local_config_file]
+        return [self.local_config_file]
+
+    def load_config(self) -> dict:
+        """Merged config; later files (the local one) win per top-level table key."""
+        cfg: dict = {}
+        for f in self.config_files():
+            if f.exists():
+                for k, v in tomllib.loads(f.read_text(encoding="utf-8")).items():
+                    if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                        cfg[k] = {**cfg[k], **v}
+                    else:
+                        cfg[k] = v
+        return cfg
+
+
+def as_home(obj, state_dir: Path | None = None) -> Home:
+    """Accept a Home or a bare path (layout auto-detected) so legacy callers keep working."""
+    if isinstance(obj, Home):
+        return obj
+    p = Path(obj)
+    return Home(p, "vault" if is_vault_root(p) else "legacy", state_dir)
+
+
+def _warn(msg: str) -> None:
+    print(f"warning: {msg}", file=sys.stderr)
+
+
+def find_home(arg: str | None = None, home_arg: str | None = None) -> Home:
+    """Resolve the home. `arg` is the deprecated --workspace; `home_arg` is --home."""
+    if home_arg:
+        return as_home(home_arg)
+    if arg:
+        _warn("--workspace is deprecated; use --home (the vault root)")
+        return as_home(arg)
+    env = os.environ.get("CAREER_VAULT")
+    if env:
+        return as_home(env)
+    env = os.environ.get("CAREER_HOME")
+    if env:
+        _warn("$CAREER_HOME is deprecated; use $CAREER_VAULT (the vault root)")
+        return as_home(env)
+    for base in [Path.cwd(), *Path.cwd().parents]:
+        if is_vault_root(base) or (base / "career.toml").exists():
+            return as_home(base)
+    raise SystemExit("no career home found (pass --home or set CAREER_VAULT, or run inside "
+                     "the vault / a directory containing career.toml)")
+
+
+def find_conflict_copies(root: Path, is_conflict) -> list[Path]:
+    """Every conflict-copy note anywhere under `root` (skips .git/.obsidian/.trash)."""
+    out: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for fn in sorted(filenames):
+            if fn.endswith((".md", ".base")) and is_conflict(Path(fn)):
+                out.append(Path(dirpath) / fn)
+    return out
