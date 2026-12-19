@@ -260,9 +260,13 @@ def _is_link(p: Path) -> bool:
         return True
     try:
         attrs = getattr(os.lstat(p), "st_file_attributes", 0)
-    except OSError:
-        return False
+    except OSError as e:
+        raise MigrateError(f"cannot inspect {p} ({e.__class__.__name__}); refusing to run") from None
     return bool(attrs & 0x400)      # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _walk_error(e: OSError):
+    raise MigrateError(f"cannot inspect {e.filename} ({e.__class__.__name__}); refusing to run")
 
 
 def assert_no_links(*roots, label: str = "") -> None:
@@ -271,6 +275,8 @@ def assert_no_links(*roots, label: str = "") -> None:
     for root in roots:
         if root is None:
             continue
+        if ".." in Path(root).parts:
+            raise MigrateError(f"{root}: '..' in a root path hides what it points through; give a plain path")
         p = Path(os.path.abspath(root))
         for q in [p, *p.parents]:
             if q.exists() or q.is_symlink():
@@ -278,7 +284,7 @@ def assert_no_links(*roots, label: str = "") -> None:
                     raise MigrateError(f"symlink/junction at {q} (on the path to {p}); refusing to run")
         if not p.is_dir():
             continue
-        for dirpath, dirnames, filenames in os.walk(p, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(p, followlinks=False, onerror=_walk_error):
             for name in [*dirnames, *filenames]:
                 q = Path(dirpath) / name
                 if _is_link(q):
@@ -622,10 +628,12 @@ def undo(vault, stamp: str) -> list[str]:
     mfile = vt / MIG_DIR / stamp / "manifest.json"
     if not mfile.is_file():
         raise MigrateError(f"no migration {stamp} in {vt}")
+    assert_no_links(vt)
     man = json.loads(mfile.read_text(encoding="utf-8"))
+    sd = Path(man["state_dir"])
+    assert_no_links(vt, sd, man.get("workspace"))
     if man.get("undone"):
         return [f"migration {stamp} was already undone"]
-    sd = Path(man["state_dir"])
     if str(vt.resolve()) != man["vault"]:
         raise MigrateError("this is not the vault that was migrated; nothing undone")
     assert_no_links(vt, sd, man.get("workspace"))

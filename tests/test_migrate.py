@@ -288,6 +288,34 @@ class TestNoLinksAnywhere(MigrateCase):
         self.assertEqual(len(tree(moved)) > 0, True)
 
 
+class TestGuardEdges(MigrateCase):
+    def test_dotdot_in_root_refused(self):
+        rc, _, err = run("--from", str(self.ws), "--to", str(self.vault.parent / "x" / ".." / "vault"), "--state-dir", str(self.state))
+        self.assertEqual(rc, 2)
+        self.assertIn("..", err)
+
+    def test_repeat_undo_still_checks_links(self):
+        run(*self.args, "--write")
+        stamp = [p.name for p in (self.vault / ".career" / "migration").iterdir()][0]
+        run("--to", str(self.vault), "--undo", stamp)
+        (self.state).mkdir(exist_ok=True)
+        (self.state / "l").symlink_to(self.ws)
+        rc, _, err = run("--to", str(self.vault), "--undo", stamp)
+        self.assertEqual(rc, 2)
+
+    def test_unreadable_dir_fails_closed(self):
+        import os
+        if os.name == "nt" or os.geteuid() == 0:
+            self.skipTest("permissions not enforceable here")
+        d = self.ws / "resume" / "locked"
+        d.mkdir()
+        d.chmod(0)
+        self.addCleanup(lambda: d.chmod(0o755))
+        rc, _, err = run(*self.args)
+        self.assertEqual(rc, 2)
+        self.assertIn("cannot inspect", err)
+
+
 class TestGitDates(unittest.TestCase):
     def test_first_seen_from_history(self):
         import subprocess
