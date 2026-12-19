@@ -68,7 +68,7 @@ class TestDryRun(MigrateCase):
         self.assertIn("rows without a url : 1 (J-004)", out)
         self.assertIn("linkedin/", out)                      # unrecognised, listed
         self.assertIn("build.py (legacy script", out)
-        self.assertIn("backfill review rows: 2", out)
+        self.assertIn("backfill review rows: 8", out)   # no git history: rows with no dated hint need a found date
 
 
 class TestWrite(MigrateCase):
@@ -118,7 +118,7 @@ class TestWrite(MigrateCase):
         text = (self.vault / "Review - Backfill.md").read_text()
         self.assertIn("[[J-002]]", text)
         self.assertIn("[[J-003]]", text)
-        self.assertNotIn("[[J-001]]", text)
+        self.assertIn("found date unknown", text)
 
     def test_workspace_untouched(self):
         self.assertEqual(tree(self.ws).count("jobs/tracker.md"), 1)
@@ -193,6 +193,47 @@ class TestGuards(MigrateCase):
         self.assertEqual(rc, 0)
         self.assertEqual((self.vault / "Resume" / "resume-source.md").read_text(), "mine")
         self.assertIn("differs, kept destination: vault:Resume/resume-source.md", out)
+
+
+class TestSymlinks(MigrateCase):
+    def test_symlinked_destinations_refused(self):
+        self.vault.mkdir()
+        (self.vault / "Jobs").symlink_to(self.ws / "jobs")
+        before = self.snapshot()
+        rc, _, err = run(*self.args, "--write")
+        self.assertEqual(rc, 2)
+        self.assertIn("symlink", err)
+        self.assertEqual(before, self.snapshot())
+
+    def test_state_symlinked_into_vault_refused(self):
+        self.vault.mkdir()
+        self.state.mkdir()
+        (self.state / "offers").symlink_to(self.vault)
+        rc, _, err = run(*self.args, "--write")
+        self.assertEqual(rc, 2)
+        self.assertEqual(tree(self.vault), [])
+
+
+class TestGitDates(unittest.TestCase):
+    def test_first_seen_from_history(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "jobs").mkdir()
+            tr = ws / "jobs" / "tracker.md"
+            tr.write_text("| ID | Company |\n|---|---|\n")
+            env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_AUTHOR_DATE": "2024-02-01T12:00:00Z",
+                   "GIT_COMMITTER_DATE": "2024-02-01T12:00:00Z", "PATH": __import__("os").environ["PATH"]}
+            g = lambda *a: subprocess.run(["git", "-C", td, *a], check=True, env=env, capture_output=True)
+            g("init", "-q")
+            g("add", "-A")
+            g("commit", "-q", "-m", "x")
+            tr.write_text(tr.read_text() + "| J-001 | Example Co |\n")
+            g("add", "-A")
+            g("commit", "-q", "-m", "y")
+            from datetime import date
+            self.assertEqual(migrate._first_seen_by_row(ws).get("J-001"), date(2024, 2, 1))
 
 
 class TestDates(unittest.TestCase):

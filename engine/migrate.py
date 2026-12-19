@@ -105,7 +105,7 @@ def _first_seen_by_row(ws: Path) -> dict[str, date]:
         return out
     try:
         r = subprocess.run(
-            ["git", "-C", str(ws), "log", "--reverse", "--format=@@%as", "-p", "--unified=0",
+            ["git", "-C", str(ws), "log", "--reverse", "--format=\x01%as", "-p", "--unified=0",
              "--", "jobs/tracker.md"],
             capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
@@ -114,9 +114,9 @@ def _first_seen_by_row(ws: Path) -> dict[str, date]:
         return out
     cur: date | None = None
     for line in r.stdout.splitlines():
-        if line.startswith("@@"):
+        if line.startswith("\x01"):
             try:
-                cur = date.fromisoformat(line[2:].strip())
+                cur = date.fromisoformat(line[1:].strip())
             except ValueError:
                 cur = None
         elif line.startswith("+|") and cur:
@@ -202,13 +202,18 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     refd = first_seen or tracker_day
     found, explicit = _parse_date(row.cells[6] + " | " + notes_cell, refd)
     estimated = not explicit
+    weak = False
     if found is None:
         found = first_seen or tracker_day
+        weak = first_seen is None      # no date in the row, no git history: only the tracker file date
     applied_d, _ = _parse_date(_blank(row.cells[7]), refd)
     applied = applied_d.isoformat() if applied_d else ""
     if applied_d and found > applied_d:
         found, estimated = applied_d, True
     reached, why = _backfill(row, applied)
+    if weak and applied_d is None:
+        extra = "found date unknown (guessed from the tracker file date): set it"
+        why = f"{why}; {extra}" if why else extra
     comp = _blank(row.cells[3])
     fields: dict = {
         "schema": schema.SCHEMA_VERSION, "id": row.id, "company": row.company, "role": row.role,
@@ -524,11 +529,26 @@ def _new_dirs(base: Path, dest: Path) -> list[str]:
     return out
 
 
+def _check_dest(plan: Plan, a: Action) -> None:
+    """Refuse a destination that resolves (via symlinks) outside its root, into the workspace,
+    or into the other root: floor/offers/state must never reach the vault, the workspace is never written."""
+    base = plan.root_path(a.root).resolve()
+    other = (plan.state_dir if a.root == "vault" else plan.vault).resolve()
+    real = (plan.root_path(a.root) / a.rel).parent.resolve()
+    for bad, what in ((plan.workspace, "the workspace"), (other, "the other root")):
+        if real == bad or bad in real.parents:
+            raise MigrateError(f"{a.root}:{a.rel} resolves into {what} through a symlink; refusing")
+    if real != base and base not in real.parents:
+        raise MigrateError(f"{a.root}:{a.rel} resolves outside its root through a symlink; refusing")
+
+
 def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
     """Create everything marked ``create``; returns the run timestamp (None if nothing to do)."""
     todo = [a for a in plan.actions if a.state == "create"]
     if not todo:
         return None
+    for a in todo:
+        _check_dest(plan, a)     # all-or-nothing: check before the first write
     if stamp is None:
         t = datetime.now(timezone.utc)
         while (plan.vault / MIG_DIR / t.strftime("%Y%m%dT%H%M%SZ")).exists():
