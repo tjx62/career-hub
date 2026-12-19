@@ -223,6 +223,11 @@ class VaultSyncTests(unittest.TestCase):
         self.assertTrue(targets)
         self.assertLessEqual(targets, stems)   # aliases do not resolve links in Obsidian
 
+    def test_link_to_pii_file_name_falls_back_to_plain_id(self):
+        email = "person" + "@" + "private.example"
+        j = vs.Job(id="J-999", company="Example Co", role="x", stem=f"J-999 Example Co - Contact {email}")
+        self.assertEqual(j.link, "J-999")
+
     def test_unknown_jobs_base_is_not_overwritten_on_first_sync(self):
         base = self.vault / "Jobs" / "Jobs.base"
         base.write_text(base.read_text("utf-8") + "# tuned before first sync\n", encoding="utf-8")

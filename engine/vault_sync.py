@@ -137,7 +137,9 @@ class Job:
         """Wikilink to the job note, shown as its id, for use inside a table cell (the alias
         pipe must be escaped there). Obsidian resolves links by file name, not by `aliases`,
         so the id alone ([[J-042]]) would dangle."""
-        return f"[[{self.stem}\\|{self.id}]]" if self.stem else self.id
+        if not self.stem or redact(self.stem) != self.stem:
+            return self.id    # a file name carrying PII must not leak through a link target
+        return f"[[{self.stem}\\|{self.id}]]"
 
     @property
     def urls(self) -> list[str]:
