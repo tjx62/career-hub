@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from engine import schema
+from engine import safename, schema
 from engine.tracker import normalize
 
 FENCE = "---"
@@ -580,7 +580,7 @@ def note_filename(job_id: str, company: str, role: str, limit: int = 80) -> str:
     """``J-042 Company - Role.md`` capped at ``limit`` chars including ``.md``.
 
     Cosmetic part is sanitized for Windows/Obsidian; cut on a word edge."""
-    clean = lambda s: re.sub(r"\s+", " ", _BAD_NAME.sub(" ", s or "")).strip(" .")
+    clean = lambda s: re.sub(r"\s+", " ", _BAD_NAME.sub(" ", safename.safe_stem(s) if (s or "").strip() else "")).strip(" .")
     stem = f"{job_id} {clean(company)} - {clean(role)}".rstrip(" -")
     room = limit - len(".md")
     if len(stem) > room:

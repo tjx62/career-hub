@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from engine import jobnote, paths, report, schema
+from engine import jobnote, paths, report, safename, schema
 from engine.settings import Settings, SettingsError, parse_settings
 from engine.tracker import STATUS_ENUM, normalize
 
@@ -259,9 +259,8 @@ def classify(rows: list, settings: Settings):
 
 # ---------------------------------------------------------------- renderers
 def _company_link(row, note_names: set[str]) -> str:
-    n = _norm(row.company)
     for stem in sorted(note_names):
-        if _norm(stem) == n:
+        if company_matches(row.company, stem):
             if "|" in stem or redact(stem) != stem:
                 return esc(row.company)     # a delimiter / PII in the name must not become link text
             return f"[[{stem}]]"
@@ -419,7 +418,7 @@ def render_ingest_log(ctx: SyncContext) -> str:
 
 
 def render_company_block(ctx: SyncContext, company_stem: str) -> str | None:
-    rows = [r for r in ctx.rows if _norm(r.company) == _norm(company_stem)]
+    rows = [r for r in ctx.rows if company_matches(r.company, company_stem)]
     inner = ["| Date | Role (ID) | Variant | Status | Outcome |", "|---|---|---|---|---|"]
     if rows:
         for r in sorted(rows, key=lambda x: x.number):
@@ -434,7 +433,17 @@ def render_company_block(ctx: SyncContext, company_stem: str) -> str | None:
 
 # ---------------------------------------------------------------- Companies block mgmt
 def _stem_variants(stem: str) -> set[str]:
-    return {_norm(stem), _norm(stem.replace(" - ", " ").replace("-", " "))}
+    """Match keys for a company name or note stem: the name as written and its safe file stem
+    (CH-17), so a note renamed ``Re:Build`` -> ``Re-Build`` is still the same company."""
+    out = set()
+    for s in (stem, safename.safe_stem(stem)):
+        out.add(_norm(s))
+        out.add(_norm(s.replace(" - ", " ").replace("-", " ")))
+    return out
+
+
+def company_matches(company: str, stem: str) -> bool:
+    return bool(_stem_variants(company) & _stem_variants(stem))
 
 
 class CompanyBlockError(RuntimeError):
