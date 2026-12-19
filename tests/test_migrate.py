@@ -361,6 +361,14 @@ class TestDates(unittest.TestCase):
         self.assertEqual(migrate._parse_date("Live-verified Dec 1", ref), (date(2026, 12, 1), False))
         self.assertEqual(migrate._parse_date("posted Dec 30", date(2026, 1, 10))[0], date(2025, 12, 30))
         self.assertEqual(migrate._parse_date("nothing", ref), (None, False))
+        self.assertEqual(migrate._parse_date("Feb 29", date(2024, 1, 1)), (None, False))   # no leap day in 2023
+
+    def test_dangling_link_root_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            lk = Path(td) / "dangling"
+            lk.symlink_to(Path(td) / "missing")
+            with self.assertRaises(migrate.MigrateError):
+                migrate.assert_no_links(lk)
 
 
 if __name__ == "__main__":

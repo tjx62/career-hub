@@ -144,7 +144,10 @@ def _parse_date(text: str, ref: date) -> tuple[date | None, bool]:
         except ValueError:
             return None, False
         if not m.group(3) and d > ref + timedelta(days=31):
-            d = d.replace(year=year - 1)
+            try:
+                d = d.replace(year=year - 1)
+            except ValueError:      # Feb 29 in a non-leap year
+                return None, False
         return d, bool(m.group(3))
     return None, False
 
@@ -280,7 +283,7 @@ def assert_no_links(*roots, label: str = "") -> None:
             raise MigrateError(f"{root}: '..' in a root path hides what it points through; give a plain path")
         p = Path(os.path.abspath(root))
         for q in [p, *p.parents]:
-            if q.exists() or q.is_symlink():
+            if os.path.lexists(q):     # lstat: sees dangling links/junctions too
                 if _is_link(q):
                     raise MigrateError(f"symlink/junction at {q} (on the path to {p}); refusing to run")
         if not p.is_dir():
