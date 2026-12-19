@@ -3,7 +3,7 @@
 Dec-6 workspace compose.
 
 Differences from the original (and nothing else — parse/compose stay line-for-line):
-- workspace discovery: --workspace / CAREER_HOME / upward career.toml search
+- home discovery lives in engine/paths.py (find_home); a bare path is auto-detected
 - identity for the pypdf gate comes from the source's `@block name` line (D7-1)
 - lanes resolve `tailored/_<x>.md` first, then `tailored/<x>.md` (D7-2)
 - output naming stays in the pick's `output:` key (D7-3)
@@ -17,14 +17,14 @@ import re
 import sys
 from pathlib import Path
 
-from engine import render  # noqa: E402
+from engine import paths, render  # noqa: E402
 
 SOURCE_NAME = "resume-source.md"
 TAILOR_SUBDIR = "tailored"
 
 
-def resolve_lane(workspace: Path, name: str) -> Path:
-    tailor = workspace / "resume" / TAILOR_SUBDIR
+def resolve_lane(workspace, name: str) -> Path:
+    tailor = paths.as_home(workspace).resume_dir / TAILOR_SUBDIR
     for cand in (tailor / f"_{name}.md", tailor / f"{name}.md"):
         if cand.exists():
             return cand
@@ -159,18 +159,19 @@ def run_compose(workspace: Path, name: str, outdir: Path | None = None,
                 max_pages: int = 2, verbose: bool = True,
                 template: str | None = None) -> dict:
     """Full composition + docx/pdf build + pypdf gate. Returns a result dict."""
-    src = workspace / "resume" / SOURCE_NAME
+    home = paths.as_home(workspace)
+    src = home.resume_dir / SOURCE_NAME
     pick_file = resolve_lane(workspace, name)
     pick = parse_pick(pick_file.read_text(encoding="utf-8"))
     blocks, order = parse_source(src.read_text(encoding="utf-8"))
     out_lines = compose(pick, blocks)
 
     stem = pick.get("output") or name
-    out_dir = Path(outdir) if outdir else workspace / "out"
+    out_dir = Path(outdir) if outdir else home.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     # canary & injection guard (read-only): quarantined phrases must never reach output
     from engine import posting_hygiene as posting_hygiene_mod
-    posting_hygiene_mod.assert_no_canary(out_lines, posting_hygiene_mod.load_canary_phrases(workspace))
+    posting_hygiene_mod.assert_no_canary(out_lines, posting_hygiene_mod.load_canary_phrases(home))
     md_path = out_dir / f"{stem}.md"
     md_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8", newline="\n")
 
@@ -191,7 +192,7 @@ def run_compose(workspace: Path, name: str, outdir: Path | None = None,
     latex = {"tex": None, "pdf": None, "pages": None, "ok": None}
     if template:
         from engine import latex_render
-        search_dirs = [workspace / "resume" / "latex-templates",
+        search_dirs = [home.resume_dir / "latex-templates",
                        Path(__file__).resolve().parent.parent / "templates" / "workspace" / "resume" / "latex-templates"]
         tpl_path = latex_render.resolve_template([d for d in search_dirs if d.exists()] or search_dirs, template)
         l_res = latex_render.render_md(md_path, tpl_path, out_dir)
