@@ -480,8 +480,11 @@ def cmd_rename_unsafe(args) -> int:
     if not args.write:
         print(f"dry-run: {len(plan.renames)} note(s) would be renamed (--write applies)")
         return 0
-    for line in rename_mod.apply(plan, vault):
+    ok, log = rename_mod.apply(plan, vault)
+    for line in log:
         print(line)
+    if not ok:
+        return 1
     print(f"written: {len(plan.renames)} note(s) renamed; run sync-vault --write to refresh generated notes")
     backup_mod.auto_commit(vault, "career: rename-unsafe")
     return 0

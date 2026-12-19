@@ -93,7 +93,7 @@ class RenameUnsafe(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             v = make_vault(Path(t))
             plan = rename_unsafe.make_plan(v)
-            rename_unsafe.apply(plan, v)
+            self.assertTrue(rename_unsafe.apply(plan, v)[0])
             self.assertFalse((v / "Companies" / "Re:Build Manufacturing.md").exists())
             self.assertTrue((v / "Companies" / "Re-Build Manufacturing.md").exists())
             hub = (v / "Hub.md").read_bytes().decode("utf-8")
@@ -111,6 +111,48 @@ class RenameUnsafe(unittest.TestCase):
             plan = rename_unsafe.make_plan(v)
             self.assertEqual(plan.renames, [])
             self.assertEqual(len(plan.skipped), 1)
+
+    def test_untracked_destination_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(Path(t))
+            (v / "Companies" / "Re-Build Manufacturing.md").write_text("mine", encoding="utf-8")
+            self.assertEqual(rename_unsafe.make_plan(v).renames, [])
+            self.assertEqual((v / "Companies" / "Re-Build Manufacturing.md").read_text(), "mine")
+
+    def test_folder_qualified_links_keep_their_folder(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(Path(t))
+            (v / "Hub.md").write_text("[[Archive/Re:Build Manufacturing]] [[Companies/Re:Build Manufacturing]]\n")
+            (v / "Archive").mkdir()
+            (v / "Archive" / "Re:Build Manufacturing.md").write_text("old", encoding="utf-8")
+            plan = rename_unsafe.make_plan(v)
+            self.assertEqual(plan.renames, [])          # same bare name in two folders: not safe, reported
+            self.assertEqual(len(plan.skipped), 2)
+            (v / "Archive" / "Re:Build Manufacturing.md").unlink()
+            (v / "Archive" / "Other.md").write_text("x")
+            plan = rename_unsafe.make_plan(v)
+            rename_unsafe.apply(plan, v)
+            hub = (v / "Hub.md").read_text()
+            self.assertIn("[[Archive/Re:Build Manufacturing]]", hub)        # no such note: untouched
+            self.assertIn("[[Companies/Re-Build Manufacturing]]", hub)
+
+    def test_pipe_and_backslash_names_are_noted(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(Path(t))
+            (v / "Companies" / "Acme|Works.md").write_text("x")
+            lines = rename_unsafe.format_plan(rename_unsafe.make_plan(v), v)
+            self.assertTrue(any(l.startswith("NOTE") and "Acme|Works" in l for l in lines))
+
+    def test_link_conflict_aborts_before_any_rename(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(Path(t))
+            plan = rename_unsafe.make_plan(v)
+            with mock.patch.object(jobnote, "atomic_write", side_effect=jobnote.ConflictError("x")):
+                ok, log = rename_unsafe.apply(plan, v)
+            self.assertFalse(ok)
+            self.assertTrue((v / "Companies" / "Re:Build Manufacturing.md").exists())
+            self.assertEqual(len(rename_unsafe.make_plan(v).renames), 1)
 
     def test_hint_names_the_fix(self):
         with tempfile.TemporaryDirectory() as t:
