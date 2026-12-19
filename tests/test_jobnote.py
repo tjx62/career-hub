@@ -410,7 +410,7 @@ class IndexTests(Base):
     def test_filename_cap_and_sanitize(self):
         n = jobnote.note_filename("J-042", "Ex/ample: Co", "Role " * 40)
         self.assertLessEqual(len(n), 80)
-        self.assertTrue(n.startswith("J-042 Ex ample Co - Role") and n.endswith(".md"))
+        self.assertTrue(n.startswith("J-042 Ex-ample - Co - Role") and n.endswith(".md"))
         self.assertNotIn("/", n)
 
 

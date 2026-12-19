@@ -53,3 +53,11 @@ mutates): a daily task running
 
 `check` exits 3 when generated notes are stale — point your task monitor at that exit code. The
 example here is documentation only; this repo ships no scheduler integration.
+
+## Note file names (Windows and phones)
+
+Note names must not contain `< > : " / \ | ? *`, control characters or trailing dots/spaces, and must not be a
+Windows device name (CON, NUL, ...). Under WSL a `:` is stored as a private-use character, so Windows git and
+Obsidian see a different name than WSL git. The engine writes safe names (`Re:Build` -> `Re-Build`); company
+matching treats the safe stem and the original name as the same company. `career check` warns about any
+existing note with an unsafe name; `career rename-unsafe` (dry-run) / `--write` renames it and fixes wikilinks.

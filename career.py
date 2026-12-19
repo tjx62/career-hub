@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · outcome · check · sync-vault · report · migrate · backup.
+Commands: init · compose · verify · add · status · outcome · check · rename-unsafe · sync-vault · report · migrate · backup.
 `add`, `status` and `outcome` (and the read-only `next-id`) read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -27,6 +27,7 @@ from engine import backup as backup_mod  # noqa: E402
 from engine import jobnote as jobnote_mod  # noqa: E402
 from engine import migrate as migrate_mod  # noqa: E402
 from engine import paths  # noqa: E402
+from engine import rename_unsafe as rename_mod  # noqa: E402
 from engine import report  # noqa: E402
 from engine import schema as schema_mod  # noqa: E402
 from engine import tracker as tracker_mod  # noqa: E402
@@ -279,6 +280,8 @@ def cmd_check(args) -> int:
                 stale = True
     else:
         print("vault-mirror: no Jobs/ folder yet (add a job, or run migrate)")
+    for bad in rename_mod.unsafe_notes(vault):
+        print(f"[warning] unsafe note name: {rename_mod.rename_hint(vault, bad)}")
     for stray in paths.find_conflict_copies(vault, vs.is_conflict_copy):
         rel = stray.relative_to(vault)
         if rel.parts[0] == "Jobs" and re.match(r"J-\d+ ", rel.name):
@@ -464,6 +467,29 @@ def cmd_migrate(args) -> int:
         return 2
 
 
+def cmd_rename_unsafe(args) -> int:
+    """Rename notes whose names break on Windows/phones and fix wikilinks to them (dry-run default)."""
+    home = get_home(args)
+    vault = resolve_vault(args, load_config(home), home=home)
+    plan = rename_mod.make_plan(vault)
+    for line in rename_mod.format_plan(plan, vault):
+        print(line)
+    if not plan.renames:
+        print("nothing to rename: every note name is portable")
+        return 0
+    if not args.write:
+        print(f"dry-run: {len(plan.renames)} note(s) would be renamed (--write applies)")
+        return 0
+    ok, log = rename_mod.apply(plan, vault)
+    for line in log:
+        print(line)
+    if not ok:
+        return 1
+    print(f"written: {len(plan.renames)} note(s) renamed; run sync-vault --write to refresh generated notes")
+    backup_mod.auto_commit(vault, "career: rename-unsafe")
+    return 0
+
+
 def cmd_backup(args) -> int:
     """Commit the vault's git repo and push to its private remote (never forced)."""
     home = get_home(args)
@@ -598,6 +624,13 @@ def main(argv=None) -> int:
     p.add_argument("--write", action="store_true", help="apply the plan (default: dry-run)")
     p.add_argument("--undo", metavar="TIMESTAMP", help="reverse the run with this timestamp (needs --to)")
     p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("rename-unsafe", help="rename notes with Windows/phone-unsafe names and fix wikilinks (dry-run by default)")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.add_argument("--write", action="store_true", help="apply the renames (default: dry-run)")
+    p.set_defaults(func=cmd_rename_unsafe)
 
     p = sub.add_parser("report", help="pipeline KPIs + Sankey SVGs for 30d/90d/all time (dry-run by default)")
     p.add_argument("--workspace", help="deprecated; use --home")
