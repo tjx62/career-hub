@@ -148,6 +148,12 @@ run `status` to reopen it):
 python career.py outcome J-025 withdrew
 ```
 
+Expected:
+
+```
+J-025: outcome -> withdrew (status tailored -> closed)
+```
+
 `status` keeps `reached` (the furthest stage) up to date; `outcome` sets how it ended. Both
 feed the Pipeline Sankey.
 
@@ -180,7 +186,7 @@ python career.py report            # dry-run: prints the numbers; --write saves 
 ```
 
 Expected: three lines (`Last 30 days`, `Last 90 days`, `All time`) with found / applied counts and
-response, interview and offer rates, then one `OK`/`WRITE` line per Sankey SVG
+response, interview and offer rates, then one `DRY` line per Sankey SVG
 (`Reports/pipeline-30d.svg`, `-90d`, `-all`). Nothing is written without `--write`.
 
 ## 7 · Make it yours
@@ -216,15 +222,16 @@ python career.py backup            # commit everything allowed, push (never forc
 ```
 
 No private remote yet (or just trying it out)? Skip the `git remote add` and run
-`python career.py backup --no-push`: it commits locally and says `push: skipped (no remote
-configured; history is local only)`. Add the remote any time later.
+`python career.py backup --no-push`: it commits locally and never pushes (a plain `backup` with no
+remote says `push: skipped (no remote configured; history is local only)`). Add the remote any time later.
 
 From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` commit
 automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
 `.career/config.toml`). Check what would be committed with `career backup --dry-run`.
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
 `backup --init` first checks that git can author a commit; with no identity it changes nothing and
-prints the one-line fix (`git config user.name` / `user.email`, repo-local), then you re-run it.
+prints a one-line fix (`git init` plus repo-local `git config user.name` / `user.email`): copy and run that line, with
+your own name and email, then re-run `backup --init`.
 
 **Phone:** install the Obsidian Git plugin, clone the same private repo into a phone vault
 (HTTPS + a fine-scoped personal access token; SSH is not supported on mobile),
