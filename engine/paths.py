@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -150,6 +151,12 @@ def shared_config_problem(data: dict) -> str | None:
         extra = sorted(set(val) - SHARED_CONFIG_ALLOWED[tbl])
         if extra:
             return f"[{tbl}] key(s) {', '.join(extra)} are not allowed in the shared config (it is backed up)"
+        for k, x in val.items():
+            ok = (isinstance(x, bool) if k in ("save_jd", "auto_commit", "auto_push")
+                  else isinstance(x, int) and not isinstance(x, bool) if k == "max_pages"
+                  else isinstance(x, str) and len(x) < 100 and not re.search(r"[@/\\]", x))
+            if not ok:
+                return f"[{tbl}] {k} has a value that is not allowed in the shared config (it is backed up)"
     return None
 
 

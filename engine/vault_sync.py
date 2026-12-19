@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -45,12 +46,12 @@ AGENT_DOMAINS = (
 NO_LOCAL_PATH_RE = re.compile(
     r"\b[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^|\n]*"      # whole rest of the cell: a name may hold spaces
     r"|\b[A-Za-z]:[\\/][^\s|]*Users[^\s|]*|/c/[^\s|]*Users[^\s|]*"
-    r"|(?<![\w.])/Users/[^|\n]*|\\\\[^\s|]+|(?<![\w.])/(?:Volumes|mnt|media|srv)/[^\s|]+"
+    r"|(?<![\w.])/Users/[^|\n]*|\\\\[^|\n]*|(?<![\w.#/:])/(?:Volumes|mnt|media|srv)/[^|\n]*"
     r"|(?<![\w.])/(?:Users|home)/[^\s|/]+(?:/[^\s|]*)?"
     r"|\b[A-Za-z]:[\\/][^\s|]+", re.I)
-EMAIL_RE = re.compile(r"[\w.+-]+(?:@|%40)[\w-]+\.[\w.]+", re.I)     # %40: an address inside a URL query
-URL_PHONE_RE = re.compile(r"(?i)\b(phone|tel|mobile|cell)=\+?\d[\d%a-f]*")
-FLOOR_RE = re.compile(r"(?i)\bfloor\b(?:\s+(?:of|is|at))?\s*[:=]?\s*\$?\s*\d[\d,]*(?:\.\d+)?\s*[kK]?\b")
+EMAIL_RE = re.compile(r"[\w.+-]+(?:@|%40)[\w-]+(?:\.|%2e)(?:[\w.]|%2e)+", re.I)     # %40: an address inside a URL query
+URL_PHONE_RE = re.compile(r"(?i)\b(phone|tel|mobile|cell)=(?:%2b|\+)?\d[\d.\-]{6,}")
+FLOOR_RE = re.compile(r"(?i)\bfloor\b(?:\s+(?:of|is|at))?\s*[:=]?\s*(?:\$\s*\d[\d,]*(?:\.\d+)?\s*[kK]?|\d[\d,]*(?:\.\d+)?\s*[kK])\b")
 PHONE_RE = re.compile(r"(?<![\w])(?:\+\d[\d\s().-]{8,}\d|(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}\b)")
 # Sync-conflict copies (OneDrive, and any file-sync tool that renames on conflict): "Name - HOSTNAME.md" (hostname contains its own hyphen)
 # or "Name (1).md". Single-word tails ("Slack - Salesforce") are legitimate note names.
@@ -65,6 +66,7 @@ def is_conflict_copy(path: Path) -> bool:
 def redact(text: str) -> str:
     """Backstop: vault-bound text never carries emails, phones or local user paths."""
     text = EMAIL_RE.sub("[redacted]", text)
+    text = PHONE_RE.sub("[redacted]", text)
     text = URL_PHONE_RE.sub(lambda m: m.group(1) + "=[redacted]", text)
     text = FLOOR_RE.sub("floor [redacted]", text)      # an old engine warning quoted the salary floor
     text = PHONE_RE.sub("[redacted]", text)
@@ -203,6 +205,10 @@ def load_context(home, vault: Path | None = None) -> SyncContext:
     if vault is None:
         raise ValueError("no vault dir: pass one for an old-style workspace")
     jd = vault / "Jobs"
+    _repo = Path(os.path.realpath(Path(__file__).resolve().parent.parent))
+    _real = Path(os.path.realpath(jd))
+    if _real == _repo or _repo in _real.parents:
+        raise ValueError(f"{jd} resolves into the engine checkout (a public repo); point it somewhere private")
     if not jd.is_dir():
         raise FileNotFoundError(f"Jobs/ folder not found: {jd}")
     idx = jobnote.build_index(jd)
@@ -462,8 +468,11 @@ def apply_company_block(text: str, block_content: str) -> tuple[str, str]:
         raise CompanyBlockError("the 'Application record' section holds a second table; add the "
                                 f"{BEGIN} / {END} markers around the part sync may own, then re-run")
     prose = [l for l in body_lines if not l.lstrip().startswith("|")]
+    sep_ok = len(body_lines) < 2 or re.fullmatch(r"\s*\|?(?:\s*:?-+:?\s*\|){4}\s*:?-+:?\s*\|?\s*", body_lines[1])
     legacy_head = re.sub(r"\s+", "", "| Date | Role (ID) | Variant | Status | Outcome |").lower()
     if body_lines and re.sub(r"\s+", "", body_lines[0]).lower() != legacy_head:
+        prose = prose or body_lines[:1]
+    if body_lines and not sep_ok:
         prose = prose or body_lines[:1]
     if prose:
         raise CompanyBlockError("the 'Application record' section holds your own text; add the "

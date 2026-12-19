@@ -135,6 +135,13 @@ PROBE_KEPT = ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", ".career/s
               "Reports/pipeline-all.svg")
 
 
+def _was_private(path: str) -> bool:
+    """History entries that are not forbidden by name today but were never meant to be pushed."""
+    p = path.replace("\\", "/").lower()
+    return (p.endswith("jobs/tracker.md") or p.rsplit("/", 1)[-1].startswith("career.toml")
+            or bool(re.search(r"[^/@]+@(?!\d+x\b)[^/]+\.[a-z]{2,}", p.rsplit("/", 1)[-1])))
+
+
 def _unfinished_op(vault: Path) -> str | None:
     for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
         loc = _git(vault, "rev-parse", "--git-path", n, check=False).stdout.strip()
@@ -188,11 +195,11 @@ def _preflight(vault: Path) -> None:
         raise BackupError(f"git could not list the history ({(hist.stderr or '').strip()[:120]}); refusing to back up")
     # a floor / private key removed from the shared config LATER is still in the pushed history
     old = _git(vault, "log", "-p", "--format=", "HEAD", "--", ".career/config.toml", check=False)
-    if old.returncode == 0 and re.search(r"(?mi)^[+-]\s*(\[filters\]|comp_floor|floor\b|ingest_email|exclude)", old.stdout):
+    if old.returncode == 0 and re.search(r"(?mi)^[+-](?!\s*#).*(\[filters|filters\s*[.=]|comp_?floor|ingest_email|\bfloor\s*=|exclude)", old.stdout):
         raise BackupError(".career/config.toml held private keys (a [filters] table, floor or email) earlier in "
                           "this repo's history, and history is pushed; start a fresh repo or rewrite history")
     for f in sorted({f.strip("\n") for f in seen if f.strip("\n")}):
-        if _forbidden(f):
+        if _forbidden(f) or _was_private(f):
             raise BackupError(f"'{f}' is in this repo's tracked files or history but must never "
                               "be backed up; removing it from the index is not enough, because "
                               "history is pushed. Rewrite history or start a fresh repo")

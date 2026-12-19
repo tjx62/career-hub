@@ -45,7 +45,7 @@ SKIP_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".py", ".pyc"}      # legacy scripts: reported, not copied
 STATE_JSON_GLOB = "*.json"
 _SENSITIVE = re.compile(r"negotiat|offer|private|evidence|salary|compensation|floor|ingest|[-_.]state\b"
-                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$|\.toml$|@|%40", re.I)
+                        r"|(?<![a-z0-9])comp(?![a-z0-9])|\.json$|\.toml|(?<![\w])[^/\\\s@]+@(?!\d+x\b)[^/\\\s]+\.[a-z]{2,}|%40", re.I)
 SHARED_CONFIG_KEYS = {"engine": ("max_pages",), "jobs": ("save_jd",)}     # the only keys the vault may hold
 STATE_TREES = ("jd-evidence", "evidence")
 MONTHS = {m: i for i, m in enumerate(
@@ -271,19 +271,21 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         found = first_seen or tracker_day
         weak = first_seen is None      # no date in the row, no git history: only the tracker file date
     applied_raw = _blank(row.cells[7])
-    _neg_src = re.sub(r"\bno\s+(?:response|reply|answer|callback|update|news|feedback|word)\b", " ", applied_raw, flags=re.I)
-    negated = bool(re.search(r"\b(?:not|never|no|n/a)\b|n't\b", _neg_src, re.I))
+    _neg_src = re.sub(r"\bno\s+(?:response|reply|answer|callback|update|news|feedback|word)\b"
+                      r"|n['\u2019]t\s+(?:hear|heard|select|chosen|choose|respond|reply|get|got|receive|make|pick|move|proceed)"
+                      r"|\bnot\s+(?:selected|hired|chosen|moving|proceeding|picked)", " ", applied_raw, flags=re.I)
+    negated = bool(re.search(r"\b(?:not|never|no|n/a|deadline|due|by|before)\b|n['\u2019]t\b", _neg_src, re.I))
     # a guessed discovery date (tracker mtime) is never a lower bound for year rollover
     applied_d, _ = (None, False) if negated else _parse_date(
-        applied_raw, refd, not_before=found if found_explicit else None)
+        applied_raw, refd, not_before=found if found_explicit else first_seen)
     applied = applied_d.isoformat() if applied_d else ""
     leftover = ""
     if applied_raw:       # remove only the ONE date that was read; a second date must stay visible
         leftover = _ISO.sub(" ", applied_raw, count=1) if _ISO.search(applied_raw) else _MD.sub(" ", applied_raw, count=1)
     # no date at all, or text/digits beyond the one date we took (two dates, "Nov 7, 25"): keep the
     # original words and ask for review rather than trusting a partial read
-    _filler = {"applied", "apply", "on", "via", "sent", "submitted", "date", "at", "the", "by", "in", "th", "st", "nd", "rd"}
-    _words = [w for w in re.findall(r"[A-Za-z']+", leftover) if w.lower() not in _filler]
+    _filler = {"applied", "on", "via", "sent", "submitted", "date", "at", "the", "in", "th", "st", "nd", "rd"}
+    _words = [w for w in re.findall(r"[^\W\d_']+|[^\w\s()\-,.:;/']", leftover) if w.lower() not in _filler]
     # a date with words around it ("withdrew after referral") keeps the original text too
     applied_unparsed = bool(applied_raw) and (not applied or bool(re.search(r"\d", leftover)) or bool(_words))
     if applied_d and found > applied_d:
@@ -619,7 +621,10 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     # ---- id counter, review list
     for _n in existing.values():          # ids already in the destination are used too
-        max_n = max(max_n, schema.id_number(_n.id) or 0)
+        try:
+            max_n = max(max_n, schema.id_number(_n.id) or 0)
+        except ValueError:
+            plan.dest_errors.append(f"{_n.id[:20]}...: not a usable job id")
     want = {"schema": schema.SCHEMA_VERSION, "next_id": max_n + 1}
     a = Action("schema", "vault", ".career/schema.json", data=json.dumps(want, indent=2).encode() + b"\n")
     _classify(a)
