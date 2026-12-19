@@ -1,18 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 274.89" width="600" height="274.89" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Job pipeline, last 30 days</title><desc id="d">Last 30 days: Found 9, Applied 1, Not applied 8, In flight 1.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 302.89" width="360" height="302.89" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Job pipeline, last 30 days</title><desc id="d">Last 30 days: Found 9, Applied 1, Not applied 8, In flight 1.</desc>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#dcecf6"/><rect width="2.4" height="6" fill="#5aa0c8"/></pattern></defs>
-<rect width="600" height="274.89" fill="#ffffff"/>
+<rect width="360" height="302.89" fill="#ffffff"/>
 <text x="16" y="26" font-size="16" font-weight="700" fill="#1d2733">Last 30 days</text>
-<path d="M30,48 C78.5,48 78.5,48 127,48 L127,69.11 C78.5,69.11 78.5,69.11 30,69.11 Z" fill="#2f5d8a" fill-opacity="0.3"/>
-<path d="M30,69.11 C78.5,69.11 78.5,88 127,88 L127,256.89 C78.5,256.89 78.5,238 30,238 Z" fill="#9aa5b1" fill-opacity="0.34"/>
-<path d="M141,48 C189.5,48 189.5,48 238,48 L238,69.11 C189.5,69.11 189.5,69.11 141,69.11 Z" fill="#5aa0c8" fill-opacity="0.34"/>
-<rect x="16" y="48" width="14" height="190" fill="#2f5d8a" rx="2"/>
-<text x="37" y="147.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">Found <tspan font-weight="700">9</tspan></text>
-<rect x="127" y="48" width="14" height="21.11" fill="#2f5d8a" rx="2"/>
-<text x="148" y="62" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">Applied <tspan font-weight="700">1</tspan></text>
-<text x="148" y="77" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">11% of found</text>
-<rect x="127" y="88" width="14" height="168.89" fill="#9aa5b1" rx="2"/>
-<text x="148" y="170.44" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">Not applied <tspan font-weight="700">8</tspan></text>
-<text x="148" y="185.44" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">skip or queue</text>
-<rect x="238" y="48" width="14" height="21.11" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
-<text x="259" y="68.5" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">1</tspan></text>
+<path d="M30,72 C56.48,72 56.48,72 82.96,72 L82.96,93.11 C56.48,93.11 56.48,93.11 30,93.11 L30,93.11 Z" fill="#2f5d8a" fill-opacity="0.3"/>
+<path d="M30,93.11 C56.48,93.11 56.48,116 82.96,116 L82.96,284.89 C56.48,284.89 56.48,262 30,262 L30,262 Z" fill="#9aa5b1" fill-opacity="0.34"/>
+<path d="M96.96,72 L194.46,72 C209.46,72 209.46,72 224.46,72 L224.46,93.11 C209.46,93.11 209.46,93.11 194.46,93.11 L194.46,93.11 L96.96,93.11 Z" fill="#5aa0c8" fill-opacity="0.34"/>
+<rect x="16" y="72" width="14" height="190" fill="#2f5d8a" rx="2"/>
+<rect x="82.96" y="72" width="14" height="21.11" fill="#2f5d8a" rx="2"/>
+<rect x="82.96" y="116" width="14" height="168.89" fill="#9aa5b1" rx="2"/>
+<rect x="224.46" y="72" width="14" height="21.11" fill="url(#hatch)" stroke="#5aa0c8" stroke-width="1" rx="2"/>
+<rect class="halo" data-node="found" x="13" y="46" width="56.96" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="16" y="61.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Found <tspan font-weight="700">9</tspan></text>
+<rect class="halo" data-node="applied" x="79.96" y="30" width="75" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="82.96" y="44.5" font-size="13" font-weight="700" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Applied <tspan font-weight="700">1</tspan></text>
+<text x="82.96" y="60.5" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">11% of found</text>
+<rect class="halo" data-node="not-applied" x="100.96" y="181.44" width="90.5" height="36" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="103.96" y="195.94" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Not applied <tspan font-weight="700">8</tspan></text>
+<text x="103.96" y="211.94" font-size="11.5" font-weight="400" fill="#4a5a6a" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">skip or queue</text>
+<rect class="halo" data-node="x1-active" x="242.46" y="71.56" width="77.5" height="20" rx="5" fill="#fff" fill-opacity="0.85"/>
+<text x="245.46" y="87.06" font-size="13" font-weight="500" fill="#1d2733" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">In flight <tspan font-weight="700">1</tspan></text>
 </svg>

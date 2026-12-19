@@ -145,6 +145,11 @@ class Node:
     y: float = 0.0
     h: float = 0.0
     out: float = 0.0   # running offset of ribbons leaving this node
+    x: float = 0.0
+    lane: float = 0.0  # flat run of this node's bands (the exit-label lane)
+    lbox: tuple = ()   # label halo box x0, y0, x1, y1
+    tx: float = 0.0
+    ty: float = 0.0
     kids: list = field(default_factory=list)
 
 
@@ -211,15 +216,26 @@ def build_nodes(rows) -> list[Node]:
 
 
 # ------------------------------------------------------------------ SVG layout
-W = 600
+# Stage nodes (Found, Applied, Interviewed, Offer) carry their label as a header
+# above the node, where no flow band can reach. Exit nodes carry theirs beside the
+# node, in a "label lane": the stage's bands run flat through the lane (above the
+# exit labels, which sit lower in the column) and only bend in the gutter that
+# follows. Every label gets a soft white halo box; boxes are sized from a
+# conservative width estimate so that they never touch a band or each other.
+MIN_W = 360
 NODE_W = 14
 COL_X0 = 16.0
-COL_DX = 111.0
-TOP = 48.0
+TOP = 72.0              # room for the stage headers above the first node
 BUDGET = 190.0          # pixel height of the Found column
 MIN_H = 3.0
-SLOT_MIN = 32.0         # room for a two-line label
-GAP = 8.0
+SLOT_MIN = 34.0         # room for a two-line label
+GAP = 10.0              # vertical gap between stacked nodes
+LABEL_PAD = 7.0         # node edge -> label text
+HALO = 3.0              # halo box padding around the text
+CURVE = 30.0            # horizontal room for the bands to bend, after the lane
+RIGHT = 16.0
+LINE1, LINE2 = 13.0, 11.5
+BOX_H1, BOX_H2 = 20.0, 36.0          # halo box height: one line / two lines
 
 
 def _f(v: float) -> str:
@@ -227,39 +243,92 @@ def _f(v: float) -> str:
     return "0" if s in ("", "-0") else s
 
 
+def _tw(text: str, size: float, bold: bool = False) -> float:
+    """Conservative text width (an overestimate for Inter, Segoe UI, Helvetica and Arial)."""
+    return len(text) * size * (0.56 if bold else 0.5)
+
+
+def _line1(n: Node) -> str:
+    return f"{n.symbol}{n.label} {n.value}"
+
+
+def _label_w(n: Node) -> float:
+    w = _tw(_line1(n), LINE1, bold=n.bold)
+    if n.sub:
+        w = max(w, _tw(n.sub, LINE2))
+    return w + 2 * HALO
+
+
 def layout(nodes: list[Node]) -> float:
-    """Assign y/h to every node; returns the canvas height."""
+    """Assign x/y/h and the label box to every node; sets layout.width. Returns the canvas height."""
     total = nodes[0].value or 1
     scale = BUDGET / total
     for n in reversed(nodes):          # children are appended after parents
         n.h = max(n.value * scale, MIN_H, sum(k.h for k in n.kids))
+    cols = sorted({n.col for n in nodes})
+    x = COL_X0
+    lane: dict[int, float] = {}
+    for col in cols:
+        members = [m for m in nodes if m.col == col]
+        lane[col] = max((_label_w(m) for m in members if not m.bold), default=0.0)
+        head = max((_label_w(m) for m in members if m.bold), default=0.0)
+        for m in members:
+            m.x = x
+        # a column needs its lane (exit labels) or, at least, room for its header
+        x += max(NODE_W + LABEL_PAD + lane[col] + CURVE, head + 10.0)
+        for m in members:
+            m.lane = (LABEL_PAD + lane[col]) if lane[col] else 0.0
     bottom = TOP
-    for col in sorted({n.col for n in nodes}):
+    for col in cols:
         y = TOP
         for n in (m for m in nodes if m.col == col):
             n.y = y
             y += max(n.h, SLOT_MIN) + GAP
+            _place_label(n)
         bottom = max(bottom, y - GAP)
+    right = max(m.lbox[2] for m in nodes if m.lbox)
+    layout.width = max(MIN_W, right + RIGHT)
     return bottom + 18
 
 
+layout.width = float(MIN_W)
+
+
+def _place_label(n: Node) -> None:
+    """Label box (x0, y0, x1, y1) and the baselines of its lines."""
+    two = bool(n.sub)
+    bh = BOX_H2 if two else BOX_H1
+    w = _label_w(n)
+    if n.bold:                                # header above the node, left-aligned with it
+        n.lbox = (n.x - HALO, n.y - 6 - bh, n.x - HALO + w, n.y - 6)
+        n.tx = n.x
+    else:                                     # beside the node, top-aligned (centred if the node is tall)
+        top = n.y + max(0.0, (n.h - bh) / 2) - 1
+        n.lbox = (n.x + NODE_W + LABEL_PAD - HALO, top, n.x + NODE_W + LABEL_PAD - HALO + w, top + bh)
+        n.tx = n.x + NODE_W + LABEL_PAD
+    n.ty = n.lbox[1] + 14.5
+
+
 def _ribbon(p: Node, c: Node) -> str:
-    x0 = COL_X0 + p.col * COL_DX + NODE_W
-    x1 = COL_X0 + c.col * COL_DX
-    xm = (x0 + x1) / 2
+    x0 = p.x + NODE_W
+    xf = x0 + p.lane                      # bands stay flat through the label lane
+    x1 = c.x
+    xm = (xf + x1) / 2
     y0 = p.y + p.out
     p.out += c.h
     y0b, y1, y1b = y0 + c.h, c.y, c.y + c.h
     fill = c.colour if not c.hatch else C_ACTIVE
     op = "0.3" if c.colour == STAGE else "0.34"
-    return (f'<path d="M{_f(x0)},{_f(y0)} C{_f(xm)},{_f(y0)} {_f(xm)},{_f(y1)} {_f(x1)},{_f(y1)} '
-            f'L{_f(x1)},{_f(y1b)} C{_f(xm)},{_f(y1b)} {_f(xm)},{_f(y0b)} {_f(x0)},{_f(y0b)} Z" '
+    flat_t = f"L{_f(xf)},{_f(y0)} " if p.lane else ""
+    flat_b = f"L{_f(xf)},{_f(y0b)} " if p.lane else ""
+    return (f'<path d="M{_f(x0)},{_f(y0)} {flat_t}C{_f(xm)},{_f(y0)} {_f(xm)},{_f(y1)} {_f(x1)},{_f(y1)} '
+            f'L{_f(x1)},{_f(y1b)} C{_f(xm)},{_f(y1b)} {_f(xm)},{_f(y0b)} {_f(xf)},{_f(y0b)} {flat_b}L{_f(x0)},{_f(y0b)} Z" '
             f'fill="{fill}" fill-opacity="{op}"/>')
 
 
 def _text(x: float, y: float, size: float, weight: int, fill: str, body: str) -> str:
     return (f'<text x="{_f(x)}" y="{_f(y)}" font-size="{_f(size)}" font-weight="{weight}" fill="{fill}" '
-            f'stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">{body}</text>')
+            f'stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">{body}</text>')
 
 
 def alt_text(title: str, nodes: list[Node]) -> str:
@@ -270,6 +339,7 @@ def alt_text(title: str, nodes: list[Node]) -> str:
 def render_svg(rows, title: str) -> str:
     """The compact Sankey for one window. Deterministic: same rows -> same bytes."""
     nodes = build_nodes(rows)
+    w = float(MIN_W)
     if not rows:
         h = 96
         body = [f'<text x="16" y="26" font-size="16" font-weight="700" fill="{INK}">{escape(title)}</text>',
@@ -277,32 +347,32 @@ def render_svg(rows, title: str) -> str:
         desc = alt_text(title, [])
     else:
         h = layout(nodes)
+        w = layout.width
         body = [f'<text x="16" y="26" font-size="16" font-weight="700" fill="{INK}">{escape(title)}</text>']
         for n in nodes:
             if n.parent:
                 body.append(_ribbon(n.parent, n))
         for n in nodes:
-            x = COL_X0 + n.col * COL_DX
             fill = "url(#hatch)" if n.hatch else n.colour
             stroke = f' stroke="{C_ACTIVE}" stroke-width="1"' if n.hatch else ""
-            body.append(f'<rect x="{_f(x)}" y="{_f(n.y)}" width="{NODE_W}" height="{_f(n.h)}" fill="{fill}"{stroke} rx="2"/>')
-            lx = x + NODE_W + 7
-            two = bool(n.sub)
-            mid = n.y + max(n.h, SLOT_MIN) / 2
-            y1 = mid - 2 if two else mid + 4.5
+            body.append(f'<rect x="{_f(n.x)}" y="{_f(n.y)}" width="{NODE_W}" height="{_f(n.h)}" fill="{fill}"{stroke} rx="2"/>')
+        for n in nodes:
+            x0, y0, x1, y1 = n.lbox
+            body.append(f'<rect class="halo" data-node="{n.key}" x="{_f(x0)}" y="{_f(y0)}" width="{_f(x1 - x0)}" '
+                        f'height="{_f(y1 - y0)}" rx="5" fill="#fff" fill-opacity="0.85"/>')
             weight = 700 if n.bold else 500
-            body.append(_text(lx, y1, 13, weight, INK,
+            body.append(_text(n.tx, n.ty + (0 if n.sub else 1), LINE1, weight, INK,
                               f'{escape(n.symbol + n.label)} <tspan font-weight="700">{n.value}</tspan>'))
-            if two:
-                body.append(_text(lx, y1 + 15, 11.5, 400, SUB, escape(n.sub)))
+            if n.sub:
+                body.append(_text(n.tx, n.ty + 16, LINE2, 400, SUB, escape(n.sub)))
         desc = alt_text(title, nodes)
     defs = ('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
             'patternTransform="rotate(45)"><rect width="6" height="6" fill="#dcecf6"/>'
             f'<rect width="2.4" height="6" fill="{C_ACTIVE}"/></pattern></defs>')
-    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {_f(h)}" width="{W}" height="{_f(h)}" '
+    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_f(w)} {_f(h)}" width="{_f(w)}" height="{_f(h)}" '
             f'font-family="{FONT}" role="img" aria-labelledby="t d">'
             f'<title id="t">Job pipeline, {escape(title.lower())}</title><desc id="d">{escape(desc)}</desc>')
-    return "\n".join([head, defs, f'<rect width="{W}" height="{_f(h)}" fill="#ffffff"/>', *body, "</svg>"]) + "\n"
+    return "\n".join([head, defs, f'<rect width="{_f(w)}" height="{_f(h)}" fill="#ffffff"/>', *body, "</svg>"]) + "\n"
 
 
 # ------------------------------------------------------------------ markdown card
