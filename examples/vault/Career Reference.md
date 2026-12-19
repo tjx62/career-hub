@@ -21,13 +21,13 @@ owner: user
 | Command | What it does |
 |---|---|
 | `career add` | new job note + dedupe enforcement |
-| `career compose J-xxx` | tailor from a pick list → docx/pdf + pypdf gate |
+| `career compose <lane>` | tailor from a pick list → docx/pdf + pypdf gate |
 | `career verify <lane> --golden <md>` | byte-identical regression gate after engine changes |
 | `career status J-xxx <state>` | move a job through the pipeline |
 | `career outcome J-xxx <outcome>` | record how a job ended |
 | `career check` | job-note validity, settings validity, mirror staleness |
 | `career sync-vault` | regenerate Dashboard, Jobs.base, Ingest Log and Companies blocks (dry-run by default) |
-| `career init` | scaffold a fresh workspace + optionally seed the hub |
+| `career backup` | commit the vault repo and push to your private remote (`--init` first) |
 
 *(all commands live behind `python career.py …` from the repo clone; Phase-2 note where
 a command is not yet wired.)*
