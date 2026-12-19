@@ -625,8 +625,7 @@ def list_job_files(d) -> list[Path]:
         names = os.listdir(d)
     except FileNotFoundError:
         return []           # no Jobs/ yet is an empty pipeline; any other failure raises
-    return sorted(d / n for n in names if n.startswith("J-") and n.endswith(".md")
-                  and (d / n).is_file())
+    return sorted(d / n for n in names if n.startswith("J-") and n.casefold().endswith(".md"))
 
 
 def build_index(jobs_dir, strict: bool = False) -> Index:

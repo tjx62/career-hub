@@ -933,6 +933,107 @@ class Round3(Tmp):
         self.assertEqual(note.read_bytes(), before)
 
 
+class Round4(MigrateCase):
+    def test_R4_01_review_file_uses_the_redacted_name(self):
+        row = tracker.Row(5, ["J-001", "Acme", "Dev (apply via jobs" + "@" + "company.example)", "", "", "matrix", "", "", ""])
+        plan = migrate.Plan(self.ws, self.vault, self.state)
+        plan.review = [("J-001", "why")]
+        self.assertNotIn("company.example", migrate.render_review(plan, [row]))
+
+    def test_R4_03_a_second_table_under_the_heading_is_never_wrapped(self):
+        text = ("# Co\n\n## Application record\n\n| Date | Role (ID) | Variant | Status | Outcome |\n|---|---|---|---|---|\n"
+                "| *(none yet)* | | | | |\n\n| Contact | Follow up |\n|---|---|\n| Jo | call |\n")
+        with self.assertRaises(vs.CompanyBlockError):
+            vs.apply_company_block(text, f"{vs.BEGIN}\nX\n{vs.END}")
+
+    def test_R4_04_old_application_with_a_guessed_found_date_stays_in_its_year(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "applied", "", "Jun 5", ""])
+        f, *_ = migrate.build_note(row, datetime.date(2026, 12, 18), None, "2026-12-18", datetime.date(2026, 12, 18))
+        self.assertLessEqual(f["applied"], "2026-12-18")
+
+    def test_R4_05_extra_cells_in_a_row_block_migration(self):
+        p = self.ws / "jobs" / "tracker.md"
+        text = p.read_text(encoding="utf-8")
+        row = next(l for l in text.splitlines() if l.startswith("| J-001 |"))
+        p.write_text(text.replace(row, row[:-1] + " | Offer $181K |"), encoding="utf-8")
+        rc, out, _ = run(*self.args, "--write")
+        self.assertEqual(rc, 2)
+        self.assertIn("W-OVERFLOW", out)
+
+    def test_R4_07_malformed_legacy_tracker_does_not_unlock_add(self):
+        p = self.ws / "jobs" / "tracker.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("| Role |", "| Position |", 1), encoding="utf-8")
+        v = self.vault
+        v.mkdir()
+        (v / "Career Settings.md").write_text(SETTINGS % "[]", encoding="utf-8")
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "add", "--company", "F", "--role", "E", "--comp", "$1K",
+                            "--lane", "x", "--url", "https://b.example.com/1", "--home", str(self.ws), "--vault", str(v)],
+                           capture_output=True, text=True, env={**os.environ, "CAREER_STATE_DIR": str(self.state)})
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(list((v / "Jobs").glob("J-*.md")) if (v / "Jobs").exists() else [])
+
+    def test_R4_08_upper_case_extension_is_still_indexed(self):
+        d = self.tmp_dir = Path(self._td.name) / "jobs"
+        d.mkdir()
+        (d / "J-040 Globex.MD").write_text("x")
+        self.assertEqual([p.name for p in jobnote.list_job_files(d)], ["J-040 Globex.MD"])
+
+    def test_R4_10_add_redacts_comp_and_lane(self):
+        vault, locks = Path(self._td.name) / "v2", Path(self._td.name) / "l2"
+        vault.mkdir()
+        ops.add_job(vault, locks, "Co", "Eng", "$150K via hiring" + "@" + "example.com", "/Us" + "ers/Pat/Resume",
+                    "https://b.example.com/1", settings=settings())
+        note = next((vault / "Jobs").glob("J-*.md")).read_text(encoding="utf-8")
+        self.assertNotIn("hiring", note)
+        self.assertNotIn("Pat", note)
+
+    def test_R4_11_tab_mapping_and_nested_list_exclusions_are_refused(self):
+        for item in ("- Acme:\tformer employer", "- - [Acme, Beta]"):
+            with self.assertRaises(SettingsError):
+                parse_settings_text(SETTINGS % ("\n  " + item))
+
+    def test_R4_12_a_malformed_counter_file_blocks_migration(self):
+        (self.vault / ".career").mkdir(parents=True)
+        for body in ("{bad", "[]"):
+            (self.vault / ".career" / "schema.json").write_text(body)
+            self.assertTrue(migrate.make_plan(self.ws, self.vault, self.state).blockers, body)
+
+    def test_R4_13_a_negated_applied_cell_does_not_count_as_applied(self):
+        import datetime
+        row = tracker.Row(5, ["J-009", "Acme", "Eng", "", "", "closed", "", "not applied - deadline 2026-11-01", ""])
+        f, *_ = migrate.build_note(row, datetime.date(2026, 12, 18), None, "2026-12-18", datetime.date(2026, 12, 18))
+        self.assertNotIn("applied", f)
+        self.assertEqual(f["reached"], "found")
+
+    def test_R4_15_a_vault_inside_the_checkout_is_not_written_to(self):
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "next-id", "--home", str(REPO / "examples" / "vault")],
+                           capture_output=True, text=True, env={**os.environ, "CAREER_STATE_DIR": str(self.state)})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("inside the engine checkout", r.stderr)
+
+    def test_R4_17_check_refuses_conflicting_home_and_vault(self):
+        v1, v2 = Path(self._td.name) / "a", Path(self._td.name) / "b"
+        for v in (v1, v2):
+            (v / ".career").mkdir(parents=True)
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "check", "--home", str(v1), "--vault", str(v2)],
+                           capture_output=True, text=True, env={**os.environ, "CAREER_STATE_DIR": str(self.state)})
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_R4_18_a_directory_given_as_the_posting_still_prints_json(self):
+        r = subprocess.run([sys.executable, str(REPO / "career.py"), "check-jd", "--home", str(self.vault), "--json",
+                            "--file", str(self.ws)], capture_output=True, text=True,
+                           env={**os.environ, "CAREER_STATE_DIR": str(self.state)})
+        self.assertEqual(r.returncode, 1)
+
+    def test_R4_20_crlf_checkout_of_a_generated_file_is_not_a_hand_edit(self):
+        self.assertEqual(vs._untimed_text("a\r\nb *x · synced 2026*"), vs._untimed_text("a\nb *x · synced 2027*"))
+
+    def test_R4_22_explicit_k_amounts_above_999_are_kept(self):
+        self.assertEqual(schema.comp_max_k("$1,100K"), 1100)
+        self.assertEqual(schema.comp_max_k("$950K - $1,200K"), 1200)
+
+
 # ---------------------------------------------------------------- backup
 class BackupFix(Tmp):
     def vault(self):
@@ -967,6 +1068,12 @@ class BackupFix(Tmp):
             backup.run_backup(v)
         self.assertNotEqual(subprocess.run(["git", "-C", str(v), "rev-parse", "--verify", "-q", "HEAD"],
                                            capture_output=True).returncode, 0)        # no commit was made
+
+    def test_R4_02_backup_refuses_a_floor_in_the_shared_config(self):
+        v = self.vault()
+        self.cfg(v, "[filters]\ncomp_floor = 177\n[backup]\nauto_push = true\n")
+        with self.assertRaises(backup.BackupError):
+            backup.load_settings(v)
 
     def test_R2_09_build_output_in_history_is_refused(self):
         for p in ("Resume/out/a.md", "Resume/a.pdf", ".obsidian/workspace.json", "Resume/latex-out/a.tex", "x.docx"):

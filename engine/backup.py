@@ -72,6 +72,9 @@ def load_settings(vault: Path) -> dict:
     except (OSError, ValueError) as e:
         # fail closed: a config we cannot read must not silently turn into defaults (a wrong remote)
         raise BackupError(f"{cfg} is not readable TOML ({e.__class__.__name__}); fix it before backing up") from None
+    if "filters" in data:
+        raise BackupError(f"{cfg} has a [filters] table (comp floor / excludes are private); move it to the "
+                          "local config in the state dir before backing up")
     if "backup" in data and not isinstance(data["backup"], dict):
         raise BackupError("[backup] must be a single table")
     b = data.get("backup", {})

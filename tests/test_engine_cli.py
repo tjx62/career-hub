@@ -5,6 +5,7 @@
 - the verify gate and the CLI (init/compose/add/status) work end-to-end on copies.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,9 @@ class ComposeGeneralizationTests(unittest.TestCase):
         self.assertEqual(hits, [], "engine must stay person-agnostic")
 
 
+_STATE = tempfile.mkdtemp(prefix="career-test-state-")   # never the developer's real state dir
+
+
 class CliTests(unittest.TestCase):
     _ws = None
 
@@ -73,7 +77,8 @@ class CliTests(unittest.TestCase):
         argv = [sys.executable, str(REPO / "career.py"), *argv]
         if ws:
             argv += ["--workspace", str(ws)]
-        return subprocess.run(argv, capture_output=True, text=True)
+        return subprocess.run(argv, capture_output=True, text=True,
+                              env={**os.environ, "CAREER_STATE_DIR": _STATE})
 
     @classmethod
     def setUpClass(cls):

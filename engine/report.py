@@ -46,7 +46,7 @@ EXITS = {
     "declined":     ("Offer declined", "↩ ", C_DECLINED, "", 1),
     "not-selected": ("Not selected", "✕ ", C_NOT_SELECTED, "", 2),
     "withdrew":     ("Withdrew", "– ", C_WITHDREW, "you stepped out", 3),
-    "ghosted":      ("Ghosted", "", C_GHOSTED, "no response", 4),
+    "ghosted":      ("Ghosted", "", C_GHOSTED, "no further reply", 4),
     "closed":       ("Closed", "", C_CLOSED, "no outcome recorded", 5),
     "active":       ("In flight", "", C_ACTIVE, "", 6),
 }

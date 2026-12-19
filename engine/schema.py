@@ -63,9 +63,11 @@ def comp_max_k(comp: str) -> float | None:
         any_k = any(k for _, k in ends)
         vals = []
         for n, k in ends:
-            if n >= 1000:
+            if k:
+                vals.append(n)                # an explicit K is already thousands ($1,100K)
+            elif n >= 1000:
                 vals.append(n / 1000.0)
-            elif k or any_k:
+            elif any_k:
                 vals.append(n)
         if vals:
             v = max(vals)

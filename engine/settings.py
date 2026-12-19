@@ -178,7 +178,7 @@ def _plain_scalar(s: str) -> str:
         return s[1:close]
     # an unquoted scalar ends at a YAML comment (" #"): "- Acme # no consulting" is Acme
     val = re.split(r"\s+#", s, maxsplit=1)[0].strip()
-    if ": " in val or val.endswith(":"):
+    if re.search(r":(\s|$)", val) or val.startswith("- "):
         raise SettingsError(f"{val!r} looks like a mapping, not a company name; quote it if the colon is part of the name")
     if val[:1] in ("[", "{", "&", "*", "!", "|", ">"):
         raise SettingsError(f"unsupported value {val!r}: use one plain company name per line")

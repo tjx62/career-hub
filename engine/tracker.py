@@ -166,6 +166,8 @@ def parse_tracker(path: Path) -> Report:
             else:
                 # keep the Notes tail joined rather than dropping overflow cells
                 if len(cells) > len(COLUMNS):
+                    rep.warn("W-OVERFLOW", f"line {i}: {len(cells)} cells, expected {len(COLUMNS)} "
+                             "(escape a literal pipe as \\|); extra cells were folded into Notes")
                     tail = " | ".join(cells[len(COLUMNS) - 1:])
                     cells = cells[:len(COLUMNS)]
                     cells[-1] = tail

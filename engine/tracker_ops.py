@@ -151,6 +151,7 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
     from engine import vault_sync     # vault-bound text never carries e-mails, phones or local paths
     company, role, url = (vault_sync.redact(x or "") for x in (company, role, url))
     next_action = vault_sync.redact(next_action or "")
+    comp, lane, notes = (vault_sync.redact(x or "") for x in (comp, lane, notes))
     dup = idx.find_duplicate(company, role, url)
     if dup:
         raise OpsError(f"dedupe: {dup.id} already covers {company!r} / {role!r} / {url} — "

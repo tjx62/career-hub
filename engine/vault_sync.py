@@ -447,6 +447,10 @@ def apply_company_block(text: str, block_content: str) -> tuple[str, str]:
         raise CompanyBlockError("application-record section not parseable")
     # only the legacy table (| Date | Role (ID) | ...) is replaced; anything else under the heading
     # is the person's own text or table
+    blocks = [b for b in re.split(r"\n\s*\n", m.group(1).strip("\n")) if b.strip()]
+    if len(blocks) > 1:       # a second table or paragraph under the heading is the person's own
+        raise CompanyBlockError("the 'Application record' section holds more than the generated table; "
+                                f"add the {BEGIN} / {END} markers around the part sync may own, then re-run")
     body_lines = [l for l in m.group(1).splitlines() if l.strip()]
     prose = [l for l in body_lines if not l.lstrip().startswith("|")]
     legacy_head = re.sub(r"\s+", "", "| Date | Role (ID) | Variant | Status | Outcome |").lower()
@@ -518,7 +522,7 @@ _SYNCED_RE = re.compile(r"· synced \S+\*")
 
 
 def _untimed_text(text: str) -> str:
-    return _SYNCED_RE.sub("· synced *", text)
+    return _SYNCED_RE.sub("· synced *", text.replace("\r\n", "\n"))
 
 
 def _untimed(f: Path) -> str | None:

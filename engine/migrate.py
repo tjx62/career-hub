@@ -262,6 +262,7 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     # only a LABELLED date counts as the discovery date; "apply by 2027-01-01" in Next action is
     # a deadline, not when the posting was found
     found, explicit = _parse_date(_found_text(row.cells[6] + " | " + notes_cell), refd)
+    found_explicit = found is not None and explicit
     if found is not None and found > date.fromisoformat(today):
         found, explicit = None, False        # a "found" date in the future is not a discovery date
     estimated = not explicit
@@ -270,7 +271,10 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
         found = first_seen or tracker_day
         weak = first_seen is None      # no date in the row, no git history: only the tracker file date
     applied_raw = _blank(row.cells[7])
-    applied_d, _ = _parse_date(applied_raw, refd, not_before=found)
+    negated = bool(re.search(r"\b(?:not|never|no|n/a)\b", applied_raw, re.I))
+    # a guessed discovery date (tracker mtime) is never a lower bound for year rollover
+    applied_d, _ = (None, False) if negated else _parse_date(
+        applied_raw, refd, not_before=found if found_explicit else None)
     applied = applied_d.isoformat() if applied_d else ""
     leftover = ""
     if applied_raw:       # remove only the ONE date that was read; a second date must stay visible
@@ -283,7 +287,8 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
     reached, why = _backfill(row, applied)
     if applied_unparsed:
         # never lose a recorded date: it stays in the note body and the review list says so
-        if schema.stage_rank(reached) < schema.stage_rank("applied") and row.status not in ("matrix", "excluded", "hold"):
+        if (not negated and schema.stage_rank(reached) < schema.stage_rank("applied")
+                and row.status not in ("matrix", "excluded", "hold")):
             reached = "applied"
         extra = f"applied date {vault_sync.redact(applied_raw)!r} not fully understood: check `applied` (original kept in the note body)"
         why = f"{why}; {extra}" if why else extra
@@ -440,7 +445,8 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     plan = Plan(ws, vt, sd)
     tracker_path = ws / "jobs" / "tracker.md"
     rep = parse_tracker(tracker_path)
-    plan.tracker_errors = [f"{c}: {d}" for _, c, d in rep.errors]
+    plan.tracker_errors = [f"{c}: {d}" for _, c, d in rep.errors] + [
+        f"{c}: {d}" for s, c, d in rep.findings if c == "W-OVERFLOW"]
     plan.tracker_warnings = [f"{c}: {d}" for s, c, d in rep.findings if s == "warning"]
     plan.rows = len(rep.rows)
     tracker_day = datetime.fromtimestamp(tracker_path.stat().st_mtime, timezone.utc).date()
@@ -616,7 +622,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             cur = None
         if not isinstance(cur, dict):
             a.state = "differs"
-            plan.note_conflicts.append(".career/schema.json is not a JSON object; kept (fix it by hand)")
+            plan.skipped.append(".career/schema.json is not a JSON object (the id counter cannot be trusted; fix it by hand)")
         elif "next_id" in cur and not (isinstance(cur["next_id"], int) and not isinstance(cur["next_id"], bool)
                                        and cur["next_id"] >= 1):
             a.state = "differs"
@@ -654,9 +660,10 @@ def render_review(plan: Plan, rows: list[Row]) -> str:
     ]
     for jid, why in plan.review:
         r = by_id.get(jid)
-        label = f"{r.company} - {r.role}" if r else ""
-        # Obsidian resolves links by file name, not by `aliases`: link the real stem
-        stem = jobnote.note_filename(jid, r.company, r.role)[:-3] if r else jid
+        co, ro = (vault_sync.redact(r.company), vault_sync.redact(r.role)) if r else ("", "")
+        label = f"{co} - {ro}" if r else ""
+        # Obsidian resolves links by file name, not by `aliases`: link the real (redacted) stem
+        stem = jobnote.note_filename(jid, co, ro)[:-3] if r else jid
         lines.append(f"- [ ] [[{stem}|{jid}]] {label}: {why}")
     return "\n".join(lines) + "\n"
 
@@ -863,15 +870,20 @@ def undo(vault, stamp: str) -> list[str]:
             log.append(f"never installed (interrupted run), left alone: {f['root']}:{f['rel']}")
         elif not p.exists():
             log.append(f"already gone: {f['root']}:{f['rel']}")
-        elif sha(p.read_bytes()) != f["sha256"]:
-            log.append(f"KEPT (edited since): {f['root']}:{f['rel']}")
-            kept += 1
-        elif f.get("prev_b64") is not None:      # a file we replaced: put back what was there
-            jobnote.atomic_write(p, base64.b64decode(f["prev_b64"]))
-            log.append(f"restored: {f['root']}:{f['rel']}")
         else:
-            p.unlink()
-            log.append(f"removed: {f['root']}:{f['rel']}")
+            with jobnote._process_lock(p):         # same per-file lock the writers take
+                data = p.read_bytes() if p.exists() else None
+                if data is None:
+                    log.append(f"already gone: {f['root']}:{f['rel']}")
+                elif sha(data) != f["sha256"]:
+                    log.append(f"KEPT (edited since): {f['root']}:{f['rel']}")
+                    kept += 1
+                elif f.get("prev_b64") is not None:      # a file we replaced: put back what was there
+                    jobnote.atomic_write(p, base64.b64decode(f["prev_b64"]), expect=data)
+                    log.append(f"restored: {f['root']}:{f['rel']}")
+                else:
+                    p.unlink()
+                    log.append(f"removed: {f['root']}:{f['rel']}")
     for d in man.get("dirs", []):
         dp = Path(d)
         if not any(r in dp.parents for r in (vt, sd)):

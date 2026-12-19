@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import re
 import hashlib
 import sys
@@ -66,6 +67,11 @@ def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | N
         if required:
             raise SystemExit(f"vault dir does not exist: {p}")
         return None
+    repo = REPO.resolve()
+    rp = p.resolve()
+    if rp == repo or repo in rp.parents:
+        raise SystemExit(f"{p} is inside the engine checkout (a public repo); copy the vault elsewhere "
+                         "before running commands that write to it")
     return p
 
 
@@ -129,6 +135,9 @@ def _locks_dir(home, vault: Path) -> Path:
     # keyed by the DESTINATION vault under the one machine state dir, so the same vault reached
     # through --home or through a legacy --workspace --vault shares its id claims
     root = home.state_dir if home.is_vault else paths.default_state_dir()
+    rr, rv = Path(root).resolve(), vault.resolve()
+    if rr == rv or rv in rr.parents:
+        raise SystemExit(f"the state dir {root} is inside the vault {vault}; set CAREER_STATE_DIR outside it")
     return root / "locks" / key   # machine state: stays out of the vault
 
 
@@ -145,6 +154,12 @@ def cmd_add(args) -> int:
     if not home.is_vault and home.tracker_file.is_file():
         legacy_max = max((schema_mod.id_number(r.id) or 0 for r in tracker_mod.parse_tracker(home.tracker_file).rows),
                          default=0)
+    if not home.is_vault and home.tracker_file.is_file():
+        trep = tracker_mod.parse_tracker(home.tracker_file)
+        if trep.errors:
+            print("error: the legacy tracker has errors (run `career check`); refusing to add until it is "
+                  "fixed or migrated", file=sys.stderr)
+            return 1
     if legacy_max and tracker_ops.counter_floor(vault) < legacy_max:
         # the legacy tracker still holds the real ids (J-001...): a first job note would collide
         print(f"error: {home.tracker_file} is a legacy tracker that has not been migrated into "
@@ -218,7 +233,7 @@ def cmd_check(args) -> int:
     stale = False
     if home.is_vault:
         print(f"state dir: {home.state_dir}")
-        vault = home.root
+        vault = resolve_vault(args, cfg, home=home)
     else:
         rep = tracker_mod.parse_tracker(home.tracker_file)
         print(rep.summary())
@@ -341,7 +356,7 @@ def cmd_check_jd(args) -> int:
             kind, url, data = ph.fetch_posting(args.url)
             sha = __import__("hashlib").sha256(data).hexdigest()
             rep = ph.scan_html(data.decode("utf-8", "replace"), board=kind, source=url)
-    except ph.Unverified as exc:
+    except (ph.Unverified, OSError) as exc:
         print(f"UNVERIFIED: {exc}", file=sys.stderr)
         if args.json:
             import json
