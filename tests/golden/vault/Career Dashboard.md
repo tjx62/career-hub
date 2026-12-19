@@ -17,17 +17,17 @@
 > |---|---|---|---|
 > | **0%** | **0%** | **0%** | **1** |
 > | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
-> 
+>
 > ![[pipeline-30d.svg]]
-> 
-> *Young cohort: recent applications have not had time to resolve, so response and interview rates look high now and settle.*
+>
+> *Young cohort: recent applications are still resolving, so these rates will keep moving.*
 
 > [!abstract]- Last 90 days · 10 found, 2 applied
 > | Response rate | Interview rate | Offer rate | In flight |
 > |---|---|---|---|
 > | **50%** | **0%** | **0%** | **1** |
 > | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
-> 
+>
 > ![[pipeline-90d.svg]]
 
 > [!abstract]- All time · 10 found, 2 applied
@@ -35,7 +35,7 @@
 > |---|---|---|---|
 > | **50%** | **0%** | **0%** | **1** |
 > | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
-> 
+>
 > ![[pipeline-all.svg]]
 
 ## Application queue (settings tier → posted comp max — apply from the top)

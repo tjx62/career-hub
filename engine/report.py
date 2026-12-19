@@ -163,7 +163,9 @@ def build_nodes(rows) -> list[Node]:
         n_offer += rk >= R_OFFER
         # the stage the job stopped at decides which column its exit sits in
         stop = 0 if rk < R_APPLIED else 1 if rk < R_INTERVIEW else 2 if rk < R_OFFER else 3
-        counts[(stop, kind if stop else "not-applied")] = counts.get((stop, kind if stop else "not-applied"), 0) + 1
+        if stop == 0 and kind in ("active", "closed"):
+            kind = "not-applied"      # skipped or still queued: no recorded outcome
+        counts[(stop, kind)] = counts.get((stop, kind), 0) + 1
 
     nodes: list[Node] = []
     found = Node("found", 0, "Found", n_found, STAGE, bold=True)
@@ -184,7 +186,7 @@ def build_nodes(rows) -> list[Node]:
             if kind == "active" and stop == 3:
                 label = "Open offer"
             if kind == "not-selected":
-                sub = {1: "at screen stage", 2: "after interview", 3: "offer rescinded"}[stop]
+                sub = {0: "before applying", 1: "at screen stage", 2: "after interview", 3: "offer rescinded"}[stop]
             add(Node(f"x{stop}-{kind}", col, label, n, colour, sym, sub, hatch=(kind == "active")), parent)
 
     n_not_applied = counts.get((0, "not-applied"), 0)
@@ -192,6 +194,7 @@ def build_nodes(rows) -> list[Node]:
         applied = add(Node("applied", 1, "Applied", n_applied, STAGE, sub=_pct(n_applied, n_found, "found"), bold=True), found)
     if n_not_applied:
         add(Node("not-applied", 1, "Not applied", n_not_applied, C_NOT_APPLIED, sub="skip or queue"), found)
+    exits(0, found, 1)          # outcomes recorded before applying (e.g. withdrew)
     if n_applied:
         if n_int:
             interview = add(Node("interview", 2, "Interviewed", n_int, STAGE, sub=_pct(n_int, n_applied, "applied"), bold=True), applied)
@@ -318,10 +321,10 @@ def render_card(rows, today: date) -> str:
         k = kpis(sel)
         lines.append(f"> [!abstract]{'+' if i == 0 else '-'} {title} · {k.found} found, {k.applied} applied")
         lines += ["> " + ln for ln in kpi_table(k)]
-        lines += ["> ", f"> ![[pipeline-{key}.svg]]"]
+        lines += [">", f"> ![[pipeline-{key}.svg]]"]
         if days == 30 and k.applied:
-            lines += ["> ", "> *Young cohort: recent applications have not had time to resolve, so response "
-                      "and interview rates look high now and settle.*"]
+            lines += [">", "> *Young cohort: recent applications are still resolving, so these rates "
+                      "will keep moving.*"]
         lines.append("")
     return "\n".join(lines)
 

@@ -38,8 +38,7 @@ def fixture_rows() -> list[Job]:
 
     # --- found within 30 days (34)
     add(17, 10, "matrix", "found")                       # queued, never applied
-    add(3, 12, "excluded", "found", "")                  # skipped
-    add(1, 12, "closed", "found", "withdrew")            # dropped before applying
+    add(4, 12, "excluded", "found", "")                  # skipped
     add(2, 15, "closed", "applied", "ghosted", 1)
     add(2, 15, "closed", "screen", "not-selected", 1)
     add(4, 15, "applied", "applied", "", 1)
@@ -56,6 +55,7 @@ def fixture_rows() -> list[Job]:
     add(1, 70, "closed", "offer", "declined", 3)
     add(1, 70, "closed", "offer", "withdrew", 3)
     add(3, 80, "closed", "found", "")
+    add(1, 80, "closed", "found", "withdrew")            # dropped before applying
     add(2, 85, "applied", "applied", "", 3)
     # --- older (6)
     add(3, 200, "closed", "applied", "ghosted", 3)
@@ -77,8 +77,8 @@ class AggregationTests(unittest.TestCase):
 
     def test_windows_select_by_found_date(self):
         self.assertEqual(len(report.select(self.rows, TODAY, 30)), 34)
-        self.assertEqual(len(report.select(self.rows, TODAY, 90)), 51)
-        self.assertEqual(len(report.select(self.rows, TODAY, None)), 58)
+        self.assertEqual(len(report.select(self.rows, TODAY, 90)), 52)
+        self.assertEqual(len(report.select(self.rows, TODAY, None)), 59)
 
     def test_kpis_30d(self):
         k = report.kpis(report.select(self.rows, TODAY, 30))
@@ -122,6 +122,12 @@ class AggregationTests(unittest.TestCase):
         svg = report.render_svg([], "Last 30 days")
         ET.fromstring(svg)
         self.assertIn("No jobs found", svg)
+
+    def test_outcome_before_applying_is_kept(self):
+        j = Job(id="J-001", company="X", role="Y", status="closed", reached="found", outcome="withdrew")
+        got = nodes_by_label([j])
+        self.assertEqual(got, {(0, "Found"): 1, (1, "Withdrew"): 1})
+        self.assertEqual(report.kpis([j]).applied, 0)
 
     def test_status_raises_reached(self):
         j = Job(id="J-001", company="X", role="Y", status="interview", reached="applied")

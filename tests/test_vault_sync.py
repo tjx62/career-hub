@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +22,7 @@ EXAMPLE_VAULT = REPO / "examples" / "vault"
 TEMPLATE_VAULT = REPO / "templates" / "vault"
 GOLDEN = REPO / "tests" / "golden" / "vault"
 FROZEN_NOW = "2026-12-18T09:00:00+00:00"
+FROZEN_TODAY = date(2026, 12, 18)
 
 
 def make_vault(tmp: Path) -> tuple[Path, Path]:
@@ -40,9 +42,10 @@ class VaultSyncTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.vault, self.state = make_vault(Path(self._tmp.name))
         self.ctx = load(self.vault, self.state)
-        p = mock.patch.object(vs, "now_local", return_value=FROZEN_NOW)
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in (("now_local", FROZEN_NOW), ("today_local", FROZEN_TODAY)):
+            p = mock.patch.object(vs, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
 
     # ---- pure renderers ------------------------------------------------------
     def test_footnote_contains_jobs_hash12(self):
@@ -251,6 +254,19 @@ class VaultSyncTests(unittest.TestCase):
         ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
         self.assertNotIn("Job Pipeline.md", ledger["vaults"][str(self.vault.resolve())]["files"])
 
+    def test_reports_only_sync_touches_nothing_else(self):
+        pipe = self.vault / "Job Pipeline.md"
+        pipe.write_text("# Job Pipeline\nold generated table\n", encoding="utf-8")
+        ledger = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        ledger.record("Job Pipeline.md", hashlib.sha256(pipe.read_bytes()).hexdigest(), "x" * 12)
+        ledger.save()
+        log = []
+        vs.sync(self.ctx, write=True, log=log, only=("Reports/",))
+        self.assertTrue(pipe.exists())
+        self.assertTrue((self.vault / "Reports" / "pipeline-30d.svg").exists())
+        self.assertFalse((self.vault / "Career Dashboard.md").exists())
+        self.assertTrue(all(l.split()[1].startswith("Reports/") for l in log), log)
+
     def test_job_pipeline_kept_when_hand_edited_or_unknown(self):
         pipe = self.vault / "Job Pipeline.md"
         pipe.write_text("# Job Pipeline\nmine\n", encoding="utf-8")
@@ -347,9 +363,10 @@ class GoldenRenderTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.vault, self.state = make_vault(Path(self._tmp.name))
-        p = mock.patch.object(vs, "now_local", return_value=FROZEN_NOW)
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in (("now_local", FROZEN_NOW), ("today_local", FROZEN_TODAY)):
+            p = mock.patch.object(vs, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def _rendered(self) -> dict[str, str]:
         ctx = load(self.vault, self.state)

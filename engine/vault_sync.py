@@ -555,7 +555,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
             state = "new" if current is None else (
                 "same" if current == target_hash(rendered) else "changed")
             log.append(f"DRY {rel}: {state} -> would write {len(rendered)} bytes")
-    skipped += _retire(vault, ledger, write, log)
+    if only is None:
+        skipped += _retire(vault, ledger, write, log)
     if write:
         ledger.save()
     # conflict copies anywhere in the vault tree (D5); job notes are covered by the
