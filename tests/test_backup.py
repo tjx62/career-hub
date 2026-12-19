@@ -126,6 +126,24 @@ class BackupTests(unittest.TestCase):
             backup.run_backup(self.vault)
         self.assertIn("history", str(cm.exception))
 
+    def test_nested_private_dirs_are_forbidden(self):
+        for f in ("nested/Offers/o.md", "a/b/Private/p.md", "x/jd-evidence/J-1/flags.json",
+                  "sub/career.toml", ".career/migration/t/manifest.json"):
+            self.assertTrue(backup._forbidden(f), f)
+        for f in ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", "Companies/Private Co.md"):
+            self.assertFalse(backup._forbidden(f), f)
+
+    def test_unfinished_merge_in_a_worktree_is_refused(self):
+        self.init()
+        backup.run_backup(self.vault)
+        wt = self.tmp / "wt"
+        git(self.vault, "worktree", "add", "-q", "-b", "other", str(wt))
+        gp = git(wt, "rev-parse", "--git-path", "MERGE_HEAD").strip()
+        (wt / gp).write_text(git(wt, "rev-parse", "HEAD"))
+        self.assertTrue((wt / ".git").is_file())
+        with self.assertRaises(backup.BackupError):
+            backup.run_backup(wt)
+
     def test_unfinished_merge_is_refused(self):
         self.init()
         backup.run_backup(self.vault)

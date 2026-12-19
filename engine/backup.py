@@ -109,19 +109,26 @@ PROBE_KEPT = ("Jobs/J-001 Acme - Role.md", "Resume/resume-source.md", ".career/s
 
 
 def _unfinished_op(vault: Path) -> str | None:
-    gd = vault / ".git"
-    if gd.is_dir():
-        for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
-            if (gd / n).exists():
-                return n
+    for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+        loc = _git(vault, "rev-parse", "--git-path", n, check=False).stdout.strip()
+        if loc and (vault / loc).exists():   # works for worktrees / gitfile layouts too
+            return n
     if _git(vault, "ls-files", "-u").stdout.strip():
         return "unmerged paths"
     return None
 
 
+FORBIDDEN_DIRS = {"offers", "private", "jd-evidence", "locks"}
+
+
 def _forbidden(path: str) -> bool:
-    return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(Path(path).name, g)
-               for g in FORBIDDEN_GLOBS) or path.startswith(".career/migration/")
+    """Backstop on top of .gitignore, at any nesting depth."""
+    parts = Path(path).parts
+    if any(p.lower() in FORBIDDEN_DIRS for p in parts[:-1]):
+        return True
+    if path.startswith(".career/migration/"):
+        return True
+    return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(parts[-1], g) for g in FORBIDDEN_GLOBS)
 
 
 def _preflight(vault: Path) -> None:
