@@ -44,11 +44,11 @@ class P1EstimatedDates(MigrateCase):
         self.assertEqual(idx.errors + idx.problems, [])
         est = [n for n in idx.notes if n.fields.get("found_estimated") is True]
         self.assertTrue(est)
-        self.assertEqual(len(est), sum("found_estimated: true" in p.read_text()
+        self.assertEqual(len(est), sum("found_estimated: true" in p.read_text(encoding="utf-8")
                                        for p in (self.vault / "Jobs").glob("J-*.md")))
 
     def test_review_note_groups_every_estimate_by_day(self):
-        text = (self.vault / "Review - Backfill.md").read_text()
+        text = (self.vault / "Review - Backfill.md").read_text(encoding="utf-8")
         self.assertIn("## Estimated found dates", text)
         idx = jobnote.build_index(self.vault / "Jobs")
         by_day = {}
@@ -85,7 +85,7 @@ class P2FullUndo(MigrateCase):
         super().setUp()
         shutil.copytree(REPO / "templates" / "vault", self.vault)
         (self.vault / "Companies").mkdir()
-        (self.vault / "Companies" / "Example Cloud Co.md").write_text(LEGACY_COMPANY)
+        (self.vault / "Companies" / "Example Cloud Co.md").write_text(LEGACY_COMPANY, encoding="utf-8")
         p = mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.state)})
         p.start()
         self.addCleanup(p.stop)
@@ -102,7 +102,7 @@ class P2FullUndo(MigrateCase):
     def test_rehearsal_migrate_sync_undo_is_byte_identical(self):
         self.sync()
         self.assertTrue((self.vault / "Career Dashboard.md").exists())
-        self.assertNotEqual((self.vault / "Companies" / "Example Cloud Co.md").read_text(), LEGACY_COMPANY)
+        self.assertNotEqual((self.vault / "Companies" / "Example Cloud Co.md").read_text(encoding="utf-8"), LEGACY_COMPANY)
         self.sync()      # a second sync of its own output must not lose the original
         rc, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
         self.assertEqual(rc, 0, out)
@@ -115,9 +115,9 @@ class P2FullUndo(MigrateCase):
     def test_edited_generated_file_and_unproven_files_are_kept(self):
         self.sync()
         dash = self.vault / "Career Dashboard.md"
-        dash.write_text(dash.read_text() + "\nmy dashboard note\n")
+        dash.write_text(dash.read_text(encoding="utf-8") + "\nmy dashboard note\n", encoding="utf-8")
         mine = self.vault / "Reports" / "mine.svg"
-        mine.write_text("<svg/>")
+        mine.write_text("<svg/>", encoding="utf-8")
         rc, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
         self.assertEqual(rc, 0)
         self.assertIn("KEPT (edited since sync-vault): vault:Career Dashboard.md", out)
@@ -145,7 +145,7 @@ class UndoGuards(P2FullUndo):
         self.sync()                                   # synced BEFORE the second migration run
         dash = (self.vault / "Career Dashboard.md").read_bytes()
         comp = (self.vault / "Companies" / "Example Cloud Co.md").read_bytes()
-        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n", encoding="utf-8")
         rc, _, _ = run(*self.args, "--write")
         self.assertEqual(rc, 0)
         stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
@@ -161,12 +161,12 @@ class UndoGuards(P2FullUndo):
         self.sync()
         comp_path = self.vault / "Companies" / "Example Cloud Co.md"
         comp0 = comp_path.read_bytes()
-        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n", encoding="utf-8")
         run(*self.args, "--write")
         stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
         # a job note added after the second migration, then a sync that rewrites everything
         note = next((self.vault / "Jobs").glob("J-001*"))
-        note.write_text(note.read_text().replace("status: matrix", "status: tailored", 1))
+        note.write_text(note.read_text(encoding="utf-8").replace("status: matrix", "status: tailored", 1), encoding="utf-8")
         self.sync()
         self.assertNotEqual(comp_path.read_bytes(), comp0)
         _, out, _ = run("--to", str(self.vault), "--undo", stamp2)
@@ -178,21 +178,21 @@ class UndoGuards(P2FullUndo):
     def test_user_prose_added_after_migration_survives_undo(self):
         self.sync()
         comp_path = self.vault / "Companies" / "Example Cloud Co.md"
-        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n", encoding="utf-8")
         run(*self.args, "--write")
         stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
-        comp_path.write_text(comp_path.read_text() + "\nMy own research on this company.\n")
+        comp_path.write_text(comp_path.read_text(encoding="utf-8") + "\nMy own research on this company.\n", encoding="utf-8")
         note = next((self.vault / "Jobs").glob("J-001*"))
-        note.write_text(note.read_text().replace("status: matrix", "status: tailored", 1))
+        note.write_text(note.read_text(encoding="utf-8").replace("status: matrix", "status: tailored", 1), encoding="utf-8")
         self.sync()
         _, out, _ = run("--to", str(self.vault), "--undo", stamp2)
         self.assertIn("KEPT (changed outside sync-vault after the migration)", out)
-        self.assertIn("My own research on this company.", comp_path.read_text())
+        self.assertIn("My own research on this company.", comp_path.read_text(encoding="utf-8"))
         self.assertTrue((self.vault / ".career" / "migration" / stamp2 / "manifest.json").exists())
 
     def test_baseline_is_recorded_from_an_existing_ledger(self):
         import json
-        m = json.loads((self.vault / ".career" / "migration" / self.stamp / "manifest.json").read_text())
+        m = json.loads((self.vault / ".career" / "migration" / self.stamp / "manifest.json").read_text(encoding="utf-8"))
         self.assertIn("sync_baseline", m)
         self.assertEqual(m["sync_baseline"], {})            # no ledger existed before this migration
 
@@ -200,16 +200,16 @@ class UndoGuards(P2FullUndo):
         import json
         self.sync()
         man = self.vault / ".career" / "migration" / self.stamp / "manifest.json"
-        m = json.loads(man.read_text())
+        m = json.loads(man.read_text(encoding="utf-8"))
         del m["sync_baseline"]
-        man.write_text(json.dumps(m))
+        man.write_text(json.dumps(m), encoding="utf-8")
         _, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
         self.assertIn("does not record the sync state", out)
         self.assertTrue((self.vault / "Career Dashboard.md").exists())
 
     def test_retry_after_partial_undo_does_not_flag_restored_files(self):
         note = next((self.vault / "Jobs").glob("J-001*"))
-        note.write_text(note.read_text() + "\nmine\n")
+        note.write_text(note.read_text(encoding="utf-8") + "\nmine\n", encoding="utf-8")
         _, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
         self.assertIn("restored: vault:.career/schema.json", out)
         note.unlink()
@@ -257,6 +257,7 @@ class P4BackupInit(unittest.TestCase):
             self.assertIn("already a git repo", out)
             self.assertIn("nothing to commit", out)
 
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX bash and an empty git identity")
     def test_fix_line_is_valid_shell(self):
         import subprocess
         with mock.patch.dict(os.environ, self.noid):
@@ -264,6 +265,7 @@ class P4BackupInit(unittest.TestCase):
         cmd = msg.split("fix: ", 1)[1]
         self.assertEqual(subprocess.run(["bash", "-n", "-c", cmd]).returncode, 0)
 
+    @unittest.skipIf(sys.platform == "win32", "Windows git derives an identity from the account")
     def test_identity_only_in_a_parent_repo_does_not_count(self):
         parent = self.vault.parent / "parent"
         parent.mkdir()
@@ -301,7 +303,7 @@ class P7NextSteps(MigrateCase):
             self.assertIn("not generated yet (run sync-vault --write", out)
             cli("sync-vault", "--home", str(self.vault), "--write")
             note = next((self.vault / "Jobs").glob("J-001*"))
-            note.write_text(note.read_text() + "\nedit\n")
+            note.write_text(note.read_text(encoding="utf-8") + "\nedit\n", encoding="utf-8")
             rc, out, _ = cli("check", "--home", str(self.vault))
             self.assertEqual(rc, 3)
             self.assertIn("STALE (run sync-vault --write, then check)", out)
