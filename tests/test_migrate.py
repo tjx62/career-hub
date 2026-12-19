@@ -265,6 +265,28 @@ class TestMoreSymlinks(MigrateCase):
         self.assertEqual(before, self.snapshot())
 
 
+class TestRedirects(MigrateCase):
+    def test_symlinked_jobs_dir_refused(self):
+        ext = self.ws.parent / "ext"
+        shutil.copytree(self.ws / "jobs", ext)
+        shutil.rmtree(self.ws / "jobs")
+        (self.ws / "jobs").symlink_to(ext)
+        rc, _, err = run(*self.args, "--write")
+        self.assertEqual(rc, 2)
+        self.assertFalse(self.vault.exists())
+
+    def test_undo_refuses_redirected_vault(self):
+        run(*self.args, "--write")
+        stamp = [p.name for p in (self.vault / ".career" / "migration").iterdir()][0]
+        moved = self.vault.parent / "moved"
+        self.vault.rename(moved)
+        self.vault.symlink_to(moved)
+        before = tree(moved)
+        rc, _, err = run("--to", str(self.vault), "--undo", stamp)
+        self.assertEqual(rc, 2)
+        self.assertEqual(before, tree(moved))
+
+
 class TestGitDates(unittest.TestCase):
     def test_first_seen_from_history(self):
         import subprocess

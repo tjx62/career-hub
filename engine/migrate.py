@@ -298,6 +298,11 @@ def _toml_dump(tables: dict, top: dict | None = None) -> str:
 
 def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
     ws, vt, sd = Path(workspace).resolve(), Path(vault).resolve(), Path(state_dir).resolve()
+    def inside(p: Path) -> bool:
+        return p.resolve() == ws or ws in p.resolve().parents
+    for sub in ("jobs", "jobs/tracker.md", "career.toml", "resume", "out", "offers"):
+        if (ws / sub).exists() and not inside(ws / sub):
+            raise MigrateError(f"{sub} is a symlink leading outside the workspace; refusing")
     if not (ws / "jobs" / "tracker.md").is_file():
         raise MigrateError(f"{ws}: no jobs/tracker.md (is this a workspace?)")
     def nested(x: Path, y: Path) -> bool:
@@ -369,7 +374,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     def add_file(kind, root, rel, src: Path):
         known.add(src)
-        if src.is_symlink():
+        if src.is_symlink() or not (ws in src.resolve().parents):
             plan.unrecognised.append(f"{src.relative_to(ws).as_posix()} (symlink, not followed)")
             return
         a = Action(kind, root, rel, src=src)
@@ -618,7 +623,7 @@ def undo(vault, stamp: str) -> list[str]:
     if man.get("undone"):
         return [f"migration {stamp} was already undone"]
     sd = Path(man["state_dir"])
-    if sd.resolve() != sd or Path(man["vault"]).resolve() != vt.resolve():
+    if sd.resolve() != sd or str(vt.resolve()) != man["vault"]:
         raise MigrateError("the state dir or vault was redirected (symlink) since the migration; nothing undone")
     ws_real = Path(man["workspace"]).resolve() if man.get("workspace") else None
     for r in (vt.resolve(), sd):
