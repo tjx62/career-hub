@@ -447,8 +447,11 @@ def cmd_migrate(args) -> int:
         stamp = migrate_mod.apply_plan(plan)
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
         if stamp:
-            print(f"\nnext: career.py sync-vault --write --vault {args.to}   (generates the dashboard, then `check` says fresh)\n"
-                  f"      career.py check --vault {args.to}   (reports STALE, exit 3, until sync-vault has run: that is expected)")
+            env = ""
+            if sd.resolve() != paths.default_state_dir().resolve():
+                env = f'CAREER_STATE_DIR="{sd}" '
+            print(f'\nnext: {env}python career.py sync-vault --home "{args.to}" --write   (generates the dashboard)\n'
+                  f'      {env}python career.py check --home "{args.to}"   (says STALE, exit 3, until sync-vault has run: expected)')
             if sd.resolve() != paths.default_state_dir().resolve():
                 print(f"note: export CAREER_STATE_DIR={sd} for every later command (this is not the default state dir)")
             if not (Path(args.to) / "Career Settings.md").is_file():

@@ -157,6 +157,24 @@ class UndoGuards(P2FullUndo):
         self.assertEqual((self.vault / "Companies" / "Example Cloud Co.md").read_bytes(), comp)
         self.assertTrue((self.state / ".vault-sync.json").exists())
 
+    def test_later_sync_of_a_pre_synced_vault_is_reversed_where_provable(self):
+        self.sync()
+        comp_path = self.vault / "Companies" / "Example Cloud Co.md"
+        comp0 = comp_path.read_bytes()
+        (self.ws / "resume" / "extra.md").write_text("one more fictional file\n")
+        run(*self.args, "--write")
+        stamp2 = max(p.name for p in (self.vault / ".career" / "migration").iterdir())
+        # a job note added after the second migration, then a sync that rewrites everything
+        note = next((self.vault / "Jobs").glob("J-001*"))
+        note.write_text(note.read_text().replace("status: matrix", "status: tailored", 1))
+        self.sync()
+        self.assertNotEqual(comp_path.read_bytes(), comp0)
+        _, out, _ = run("--to", str(self.vault), "--undo", stamp2)
+        self.assertIn("restored (as it was when migrated): vault:Companies/Example Cloud Co.md", out)
+        self.assertEqual(comp_path.read_bytes(), comp0)
+        self.assertIn("run sync-vault --write to refresh it", out)
+        self.assertTrue((self.vault / "Career Dashboard.md").exists())
+
     def test_baseline_is_recorded_from_an_existing_ledger(self):
         import json
         m = json.loads((self.vault / ".career" / "migration" / self.stamp / "manifest.json").read_text())
@@ -261,8 +279,9 @@ class P7NextSteps(MigrateCase):
         with mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.state)}):
             rc, out, _ = run(*self.args, "--write")
             tail = out.split("written (undo")[-1]
-            self.assertIn("sync-vault --write", tail)
-            self.assertIn("check", tail)
+            self.assertIn("sync-vault --home", tail)
+            self.assertIn("--write", tail)
+            self.assertIn("career.py check --home", tail)
             rc, out, _ = cli("check", "--home", str(self.vault))
             self.assertIn("not generated yet (run sync-vault --write", out)
             cli("sync-vault", "--home", str(self.vault), "--write")

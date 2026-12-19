@@ -217,5 +217,7 @@ hash still matches the manifest or the sync ledger. It restores the Companies no
 blocks, removes the generated dashboard, Ingest Log mirror and `Reports/`, the migration manifest
 and the state dir's sync ledger. An edited file is **kept** and reported (the manifest then stays,
 so re-run `--undo` once you have dealt with it). Left behind on purpose: a `Jobs/Jobs.base` that
-was already in the vault before sync (it did not create it), any file you made yourself, the
+was already in the vault before sync (it did not create it), generated files that were already
+synced before the migration (undo only reverses syncs made after it; if a later sync rewrote one it
+says so: run `sync-vault --write`), any file you made yourself, the
 vault's git history (backup commits), and the old workspace (never touched).
