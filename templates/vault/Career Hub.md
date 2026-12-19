@@ -3,8 +3,8 @@ owner: user
 ---
 # Career Hub
 
-Your home for the job hunt. Everything links from here; machine state lives in the
-private workspace (the repo tracks the engine, the workspace tracks your data).
+Your home for the job hunt. Everything links from here. Your data lives in this vault
+(one note per job under `Jobs/`); the repo tracks only the engine.
 
 ## Focus
 
@@ -18,11 +18,11 @@ the original dashboard's strategy notes; edit freely below.*
 ## Find
 
 New postings enter through alert emails and manual `career add`. See [[Find Jobs]].
-Live state: [[Career Dashboard]] · full pipeline: [[Job Pipeline]].
+Live state: [[Career Dashboard]] · live pipeline table: [[Jobs.base]].
 
 ## Track
 
-Pipeline mirror: [[Job Pipeline]] · ingest history: [[Ingest Log]] · per-employer notes:
+Pipeline: [[Jobs.base]] (one note per job) · ingest history: [[Ingest Log]] · per-employer notes:
 `Companies/<Employer>.md` (application records live in each note's managed block).
 Status moves: `career status J-xxx <state>` (matrix → tailored → applied → screen →
 interview → offer / closed / excluded / hold).

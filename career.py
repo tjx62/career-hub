@@ -174,10 +174,10 @@ def cmd_check(args) -> int:
     print(f"{'vault' if home.is_vault else 'workspace'}: {home.root}")
     cfgs = [f for f in home.config_files() if f.exists()]
     print("config: ok" if cfgs else "config: (no config found)")
+    stale = False
     if home.is_vault:
         print(f"state dir: {home.state_dir}")
         vault = home.root
-        stale = False
     else:
         rep = tracker_mod.parse_tracker(home.tracker_file)
         print(rep.summary())
@@ -190,11 +190,15 @@ def cmd_check(args) -> int:
     s = parse_settings(vault / "Career Settings.md")
     print(f"settings: ok (dream={len(s.dream_companies)}, never={len(s.never_work_for)}, "
           f"overrides={len(s.tier_overrides)})")
-    if not home.is_vault:
-        import hashlib
-        th = hashlib.sha256(home.tracker_file.read_bytes()).hexdigest()
-        stale = bool(vs.staleness(vault, th))
-        print(f"vault-mirror: {'STALE (run sync-vault)' if stale else 'fresh'}")
+    if (vault / "Jobs").is_dir():
+        # generated notes are stamped with a hash of Jobs/; a hand edit makes them stale
+        if not (vault / "Career Dashboard.md").exists():
+            print("vault-mirror: not generated yet (run sync-vault)")
+        else:
+            stale = vs.staleness(vault, vs.jobs_hash(vault / "Jobs"))
+            print(f"vault-mirror: {'STALE (run sync-vault)' if stale else 'fresh'}")
+    else:
+        print("vault-mirror: no Jobs/ folder yet (add a job, or run migrate)")
     for stray in paths.find_conflict_copies(vault, vs.is_conflict_copy):
         print(f"conflict-copy suspicious: {stray.relative_to(vault).as_posix()}")
     return 3 if stale else 0
@@ -202,10 +206,13 @@ def cmd_check(args) -> int:
 
 def cmd_sync_vault(args) -> int:
     home = get_home(args)
-    ws = tracker_ws(home)
     cfg = load_config(home)
-    vault = resolve_vault(args, cfg)
-    ctx = vs.load_context(ws, vault)
+    vault = resolve_vault(args, cfg, home=home)
+    try:
+        ctx = vs.load_context(home, vault)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     log = []
     skipped_notes = vs.sync(ctx, write=args.write, log=log)
     skipped_blocks = vs.sync_companies(ctx, write=args.write, log=log)

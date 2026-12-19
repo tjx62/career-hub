@@ -5,16 +5,16 @@ owner: user
 
 One application = the same nine steps. The engine does the formatting; you do the judgment.
 
-1. **Open the JD on the employer ATS** (from [[Job Pipeline]] or the [[Career Dashboard]]
+1. **Open the JD on the employer ATS** (from [[Jobs.base]] or the [[Career Dashboard]]
    queue) and **re-verify liveness** the same day.
-2. *(optional)* Save the JD text to the workspace: `jobs/jd/J-xxx.md` — only if
-   `save_jd = true` in `career.toml` (private, never mirrored or committed).
+2. *(optional)* Write what you learn from the JD in the job's own note (`Jobs/J-xxx …md`,
+   below the properties). JD evidence captured by `check-jd` stays in local machine state.
 3. **Copy the tailoring template** and write the pick list:
-   `resume/tailored/TEMPLATE.md → resume/tailored/J-xxx.md`. Cherry-pick block ids from
-   `resume/resume-source.md` (the only resume file you maintain): headline, summary, and
+   `Resume/tailored/TEMPLATE.md → Resume/tailored/J-xxx.md`. Cherry-pick block ids from
+   `Resume/resume-source.md` (the only resume file you maintain): headline, summary, and
    the bullets/skills whose tags match what the JD actually asks for.
 4. **Compose**: `python career.py compose J-xxx` — renders markdown, builds `.docx` + `.pdf`
-   into `resume/out/`, and runs the pypdf gate (text layer readable, ≤2 pages). Failing the
+   into `Resume/out/`, and runs the pypdf gate (text layer readable, ≤2 pages). Failing the
    gate fails the build.
 5. **Read the PDF.** Not the preview markdown — the PDF itself. You are the last check
    before a recruiter is.
@@ -25,9 +25,10 @@ One application = the same nine steps. The engine does the formatting; you do th
    doubt, hand-write.)
 7. **Submit on the employer ATS** (canonical URL only, never an aggregator link).
 8. **Record it**: `python career.py status J-xxx applied` — with the date.
-9. **Sync the hub**: runs automatically after `add`/`status` when `vault_dir` is set —
-   the Dashboard queue, Pipeline and the employer's managed application-record block all
-   update from the tracker. Dry-run first if you want to see it: `python career.py sync-vault`.
+9. **Sync the hub**: `python career.py sync-vault --write` re-renders the Dashboard queue and
+   the employer's managed application-record block from the job notes (`Jobs/`). The live
+   table is `Jobs/Jobs.base` (Obsidian Bases, core plugin). Dry-run first: omit `--write`.
 
-Interview stages: `career status J-xxx screen|interview|offer|closed` as things develop.
-Every status change is one command; the vault mirror follows.
+Interview stages: `career status J-xxx screen|interview|offer|closed` as things develop; record how a job
+ended with `career outcome J-xxx not-selected|ghosted|withdrew|accepted|declined`.
+Every change edits that one job note; run `sync-vault` to refresh the generated notes.
