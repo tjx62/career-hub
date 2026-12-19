@@ -254,6 +254,12 @@ class VaultSyncTests(unittest.TestCase):
         ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
         self.assertNotIn("Job Pipeline.md", ledger["vaults"][str(self.vault.resolve())]["files"])
 
+    def test_staleness_follows_the_calendar(self):
+        vs.sync(self.ctx, write=True)
+        self.assertFalse(vs.staleness(self.vault, self.ctx.jobs_hash))
+        with mock.patch.object(vs, "today_local", return_value=date(2026, 12, 19)):
+            self.assertTrue(vs.staleness(self.vault, self.ctx.jobs_hash))
+
     def test_reports_only_sync_touches_nothing_else(self):
         pipe = self.vault / "Job Pipeline.md"
         pipe.write_text("# Job Pipeline\nold generated table\n", encoding="utf-8")

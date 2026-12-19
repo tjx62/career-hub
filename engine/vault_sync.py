@@ -620,9 +620,15 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
 
 
 def staleness(vault: Path, jobs_hash_: str) -> bool:
-    """True when the dashboard is missing or was rendered from different job notes."""
+    """True when the dashboard is missing, was rendered from different job notes, or its
+    pipeline card is from another day."""
     dash = Path(vault) / "Career Dashboard.md"
     if not dash.exists():
         return True
-    m = re.search(r"jobs sha256:([0-9a-f]{12})", dash.read_text(encoding="utf-8"))
-    return not m or m.group(1) != jobs_hash_[:12]
+    text = dash.read_text(encoding="utf-8")
+    m = re.search(r"jobs sha256:([0-9a-f]{12})", text)
+    if not m or m.group(1) != jobs_hash_[:12]:
+        return True
+    # the pipeline windows move with the calendar even when no job note changed
+    a = re.search(re.escape(report.AS_OF_PREFIX) + r"(\d{4}-\d{2}-\d{2})", text)
+    return bool(a) and a.group(1) != today_local().isoformat()

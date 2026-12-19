@@ -78,7 +78,7 @@ def cohort_date(row) -> date | None:
 def select(rows, today: date, days: int | None) -> list:
     if days is None:
         return list(rows)
-    start = today - timedelta(days=days)
+    start = today - timedelta(days=days - 1)   # `days` calendar dates, today included
     out = []
     for r in rows:
         d = cohort_date(r)
@@ -312,9 +312,12 @@ def kpi_table(k: Kpis) -> list[str]:
             "| " + " | ".join(f"*{c[2]}*" for c in cells) + " |"]
 
 
+AS_OF_PREFIX = "*As of "
+
+
 def render_card(rows, today: date) -> str:
     """The dashboard's pipeline section: one foldable callout per window (30 days open)."""
-    lines = ["## Pipeline", f"*As of {today.isoformat()}. Flow per job: Found → Applied → Interview → Offer, "
+    lines = ["## Pipeline", f"{AS_OF_PREFIX}{today.isoformat()}. Flow per job: Found → Applied → Interview → Offer, "
              "exiting to its outcome or In flight. Windows count jobs by the date they were found.*", ""]
     for i, (key, title, days) in enumerate(WINDOWS):
         sel = select(rows, today, days)

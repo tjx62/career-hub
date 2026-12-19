@@ -80,6 +80,14 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(len(report.select(self.rows, TODAY, 90)), 52)
         self.assertEqual(len(report.select(self.rows, TODAY, None)), 59)
 
+    def test_window_is_n_calendar_dates_inclusive_of_today(self):
+        def job(ago):
+            return Job(id="J-001", company="X", role="Y", status="matrix", reached="found",
+                       found=(TODAY - timedelta(days=ago)).isoformat())
+        rows = [job(a) for a in (0, 29, 30, 89, 90)]
+        self.assertEqual(len(report.select(rows, TODAY, 30)), 2)
+        self.assertEqual(len(report.select(rows, TODAY, 90)), 4)
+
     def test_kpis_30d(self):
         k = report.kpis(report.select(self.rows, TODAY, 30))
         self.assertEqual((k.found, k.applied), (34, 13))
