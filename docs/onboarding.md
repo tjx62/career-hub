@@ -10,7 +10,8 @@ anything, that is a bug in the docs (open an issue). Windows paths shown; macOS/
 ## 0 · Prerequisites
 
 - Python ≥ 3.11 (stdlib `tomllib`) and git.
-- An Obsidian vault is **optional** — the tracker and composer work without one.
+- Obsidian is where you will live, but the CLI works without it. Keep the vault **outside**
+  OneDrive and other file-sync folders: it becomes a git repo.
 
 ## 1 · Clone + install
 
@@ -21,53 +22,53 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 ```
 
-## 2 · Scaffold your workspace
+## 2 · Create your vault
+
+The vault is your Career folder. Start from the fictional example (or the blank
+skeleton in `templates/vault/`):
 
 ```bash
-python career.py init "%USERPROFILE%/career-workspace"
+cp -r examples/vault "$HOME/Career"
+export CAREER_VAULT="$HOME/Career"     # PowerShell: $env:CAREER_VAULT = "$HOME/Career"
+export CAREER_STATE_DIR="$HOME/.career-state"   # optional: where comp floor/agent state live
 ```
 
-Expected:
-
-```
-scaffolded workspace at <your-home>\career-workspace (from the example persona (fictional); vault_dir is commented out - set it to enable vault sync)
-```
-
-This copies `examples/workspace/`: a fictional resume block bank, two lane pick lists, a
-9-row example tracker, and a `career.toml` with the vault commented out.
+It holds a fictional resume block bank, two lane pick lists, 10 example job notes under
+`Jobs/`, hub notes, and a hidden `.career/` folder (which marks it as a vault). Every
+command below finds it through `CAREER_VAULT`; or pass `--home "$HOME/Career"`.
 
 ## 3 · Compose the example cloud lane
 
 ```bash
-python career.py compose cloud --workspace "%USERPROFILE%/career-workspace"
+python career.py compose cloud
 ```
 
 Expected (tail):
 
 ```
-composed Alex_Example_Cloud_Security: 31 lines, md -> ...\out\Alex_Example_Cloud_Security.md
+composed Alex_Example_Cloud_Security: 31 lines, md -> <vault>/Resume/out/Alex_Example_Cloud_Security.md
 built Alex_Example_Cloud_Security.docx + Alex_Example_Cloud_Security.pdf
 pypdf round-trip: pages=1, text-layer=OK
 ```
 
-Open `out\Alex_Example_Cloud_Security.pdf` — that is the recruiter's view.
+Open `Resume/out/Alex_Example_Cloud_Security.pdf` — that is the recruiter's view.
 
 ## 4 · Add a (fictional) posting
 
 ```bash
-python career.py add --company "Meridian Logistics" --role "Senior Cloud Security Engineer" --comp "$170-195K" --lane security --url "https://gh.example.com/meridian/sec-31" --workspace "%USERPROFILE%/career-workspace"
+python career.py add --company "Meridian Logistics" --role "Senior Cloud Security Engineer" --comp "$170-195K" --lane security --url "https://gh.example.com/meridian/sec-31"
 ```
 
 Expected:
 
 ```
 added J-025 - Meridian Logistics / Senior Cloud Security Engineer
-sync skipped (no vault_dir set)
 ```
 
+A new note appears: `Jobs/J-025 Meridian Logistics - Senior Cloud Security Engineer.md`.
 (`add` allocates the next id; a same employer+title+URL repeat is rejected with a fold
-instruction; comp under your floor prints a warning; an employer on your
-`never_work_for` list is refused unless `--force`.)
+instruction; comp under your floor prints a warning; an employer on your `never_work_for`
+list is refused unless `--force`.)
 
 ## 4b · Screen the posting (canary & injection firewall)
 
@@ -78,8 +79,7 @@ text) inside the employer-authored block, and *cannot* be fooled by a failed fet
 (exit `1 unverified`, never clean):
 
 ```bash
-python career.py check-jd "https://gh.example.com/meridian/sec-31" --jid J-025 --write \
-  --workspace "%USERPROFILE%/career-workspace"
+python career.py check-jd "https://gh.example.com/meridian/sec-31" --jid J-025 --write
 ```
 
 Expected:
@@ -92,16 +92,17 @@ policy: flagged verdicts trigger the Truthful-AI rule (hand-write that applicati
 ```
 
 Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch). A
-`flagged` verdict with `--write` saves `jobs/jd-evidence/<jid>/` (raw HTML, visible/hidden
-text splits, `flags.json`, human-readable `flags.md`) and appends quarantined canary
-phrases to `jobs/canary-phrases.txt`, which the composer checks as a read-only guard:
+`flagged` verdict with `--write` saves `jd-evidence/<jid>/` (raw HTML, visible/hidden
+text splits, `flags.json`, human-readable `flags.md`) in the local state dir (never in the
+vault) and appends quarantined canary phrases to `.career/canary-phrases.txt`, which the
+composer checks as a read-only guard:
 a quarantined phrase can never reach composed output. If a hidden directive-shaped phrase
 is flagged, follow the Truthful-AI rule at the top of this doc.
 
 ## 5 · Move it through the pipeline
 
 ```bash
-python career.py status J-025 tailored --workspace "%USERPROFILE%/career-workspace"
+python career.py status J-025 tailored
 ```
 
 Expected:
@@ -110,43 +111,78 @@ Expected:
 J-025: matrix -> tailored
 ```
 
+When a job ends, record how (this closes it; `--clear` reopens):
+
+```bash
+python career.py outcome J-025 withdrew
+```
+
+`status` keeps `reached` (the furthest stage) up to date; `outcome` sets how it ended. Both
+feed the Pipeline Sankey.
+
 ## 6 · Health check
 
 ```bash
-python career.py check --workspace "%USERPROFILE%/career-workspace"
+python career.py check
 ```
 
 Expected:
 
 ```
-workspace: <your-home>\career-workspace
+vault: <your vault>
 config: ok
-tracker: <your-home>\career-workspace\jobs\tracker.md
-rows: 10 (applied=1, excluded=1, matrix=6, tailored=2)
-findings: 0 error(s), 4 warning(s)
-  [WARNING] W-SECTION: table block interrupted by prose/heading at line 21: '*(Rows live in ONE contiguous table: a blank line inside the table strands the rows'
-  [WARNING] W-DUPURL: url shared by J-002, J-006: https://boards.example.com/ecc/staff-777
-  [WARNING] W-SAMEROLE: company/title pair shared by J-002, J-005, J-006 with different reqs: example cloud co | staff security engineer
-  [WARNING] W-LINKEDIN: LinkedIn id 4458902275 cited by J-022, J-024
-vault: (not configured - set vault_dir in career.toml for hub sync)
+state dir: <your state dir>
+settings: ok (dream=1, never=0, overrides=1)
+vault-mirror: not generated yet (run sync-vault)
 ```
 
-(No vault configured → the vault/mirror checks are skipped; settings checks run once you
-set `vault_dir`. The four warnings are the fixture's deliberate dedupe test-cases.)
+(After `python career.py sync-vault --write` the last line reads `vault-mirror: fresh`;
+it reads `STALE` after you or an agent change a job note. `check` also reports duplicate
+job ids and stray conflict copies.)
 
 ## 7 · Make it yours
 
-1. Fill `resume/intake.md` (the questionnaire) — especially the skill truth-table.
-2. Replace the fiction in `resume/resume-source.md` with your blocks.
-3. Edit the lane pick lists (`resume/tailored/_cloud.md`, `_platform.md`) and re-run
+1. Fill `Resume/intake.md` (copy `templates/workspace/resume/intake.md`) — especially the
+   skill truth-table.
+2. Replace the fiction in `Resume/resume-source.md` with your blocks.
+3. Edit the lane pick lists (`Resume/tailored/_cloud.md`, `_platform.md`) and re-run
    `compose` until the PDF reads right.
-4. Optional (Obsidian): point `vault_dir` in `career.toml` at your Career folder, copy
-   `templates/vault/*.md` into it, then run `python career.py sync-vault --write` —
-   the hub notes land, the generated mirrors render, and from now on
-   `add`/`status` refresh them automatically.
+4. Edit `Career Settings.md` (tiers, never-work-for) — a malformed file aborts the engine
+   rather than ever resurfacing an excluded employer.
+5. Put your comp floor in `<state dir>/career.toml` (`[filters] comp_floor = 150`), never
+   in the vault.
+6. Generate the dashboard: `python career.py sync-vault --write`, then open
+   `Career Dashboard.md` in Obsidian.
 
-## 8 · Upgrades
+## 8 · Back it up (and sync your phone)
 
-Template changes never auto-apply: re-run `career.py init --force` into a scratch dir to
-diff new templates against yours, then port manually. Your data is outside the repo, so
-`git pull` never conflicts.
+The vault is its own private git repo, and that repo's private GitHub remote is both your
+backup and your phone sync.
+
+```bash
+python career.py backup --init     # git init + the allowlist .gitignore (no remote added)
+cd "$CAREER_VAULT"
+git remote add origin <URL of a PRIVATE GitHub repo you created>
+cd -
+python career.py backup            # commit everything allowed, push (never forced)
+```
+
+From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` commit
+automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
+`.career/config.toml`). Check what would be committed with `career backup --dry-run`.
+The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
+
+**Phone:** install the Obsidian Git plugin, clone the same private repo into a phone vault
+(token or SSH key), pull on open, commit and push on an interval. If a push is rejected,
+pull first; the engine never force-pushes.
+
+## 9 · Upgrades
+
+Template changes never auto-apply: diff `templates/vault/` against your vault and port
+manually. Your data is outside this repo, so `git pull` never conflicts.
+
+### Coming from the old workspace layout?
+
+`career migrate --from <old workspace> --to <new vault>` (dry-run by default; read its
+plan, then `--write`; `--undo <timestamp>` reverses a run) converts the old tracker table
+into job notes and copies resume files; it never modifies the old workspace.

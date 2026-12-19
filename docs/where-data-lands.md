@@ -1,29 +1,43 @@
 # Where data lands
 
-One source of truth per data type. "Workspace" = your private career workspace (scaffold by
-`career.py init`); "repo" = this shareable repository; "vault" = your Obsidian Career folder.
+One source of truth per data type. "Vault" = your private Career folder, which is also its
+own private git repo. "Repo" = this shareable repository. "State dir" = machine-local
+folder outside the vault (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else
+`~/.local/state/career-hub`).
 
-| Data type | Canonical home | Mirror / consumer | Direction |
+| Data type | Canonical home | Mirror / consumer | Leaves the machine? |
 |---|---|---|---|
-| Engine code, templates, docs | repo → GitHub | assistants read the repo | git pull |
-| Resume block bank + pick lists | workspace `resume/resume-source.md`, `resume/tailored/*.md` | none (deliberately not mirrored) | — |
-| JD copies (optional) | workspace `jobs/jd/J-xxx.md` when `save_jd = true` | none; private, never committed | — |
-| Exports (.docx/.pdf/.md preview) | workspace `resume/` + `resume/out/` | none | build only |
-| Intake, prior resumes, LinkedIn copy | workspace | none | — |
-| Application pipeline rows | workspace `jobs/tracker.md` | Job Pipeline, Dashboard, Companies managed blocks | workspace → vault |
-| Ingest history | workspace `jobs/ingest-log.md` | Ingest Log (redacted) | workspace → vault |
-| Agent state (ingest ledger, board state) | workspace `jobs/*.json` | none | — |
-| Campaign config (vault path, comp floor, exclusions) | workspace `career.toml` | engine + assistants (read) | read |
-| Company research prose | vault `Companies/*.md` outside the managed block | none | edit in place |
-| Company preferences (tiers, exclusions) | vault `Career Settings.md` | engine + assistants (read-only) | vault → engine |
-| Hub / workflow notes | vault (seeded once from `templates/vault/`) | none | seed once |
-| Sync bookkeeping | workspace `jobs/.vault-sync.json` (keyed by vault) | engine | — |
+| Engine code, templates, docs | repo → GitHub (public) | assistants read the repo | git pull |
+| Job pipeline (one note per job) | vault `Jobs/J-###….md` properties | `Jobs.base`, Dashboard, Companies, Sankey | vault git remote |
+| Job prose (contacts, prep notes) | same note, body | you | vault git remote |
+| Resume block bank, pick lists, intake | vault `Resume/` | `compose` | vault git remote |
+| Resume exports (.docx/.pdf/.md) | vault `Resume/out/` | you | **no** (build output, git-ignored) |
+| Company prose | vault `Companies/` | none | vault git remote |
+| Preferences (tiers, never-work-for) | vault `Career Settings.md` | engine (read-only, fail-closed) | vault git remote |
+| Hub / workflow notes | vault (seeded once from `templates/vault/`) | none | vault git remote |
+| Canary phrases, schema/id hint, non-sensitive config | vault `.career/` | engine | vault git remote |
+| Dashboard, Ingest Log, `Reports/*.svg` | vault (generated, hash-stamped) | you | generated notes yes, SVGs **no** |
+| Comp floor, exclude keywords | state dir `career.toml` | engine | **never** |
+| Offers / negotiation notes | local folder outside the vault | you | **never** |
+| Ingest ledger, board state, sync ledger, JD evidence, locks | state dir | ingest agent, engine | **never** (rebuildable) |
 
-Why the vault is never canonical for tracked state: Obsidian edits + CLI/agent writes on a
-cloud-synced folder invite conflict copies and move negotiation-sensitive data (comp floor)
-into the cloud. The hub is where you **live**; the workspace is where machine state is
-**stored**; the repo is what the engine shares.
+## The vault is the one store
 
-Cloud-sync note: keep the workspace off OneDrive/known-folder-move. `career.py check`
-reports if the configured vault is present, and the plan file documents the workspace
-placement checks.
+The old split (private workspace → one-way mirror into a synced vault) is retired. Every
+job is its own small note, so a write touches one file, and a hand edit in Obsidian is as
+canonical as a CLI write. What stays out of the vault is exactly the negotiation-sensitive
+and churny part: comp floor, offers, and ingest/agent state.
+
+## Sync and backup are the same thing: git
+
+The vault is a git repo (`.git` inside it), pushed to a **private** GitHub repo. That
+remote is the backup and the transport; phones sync through the Obsidian Git plugin. The
+vault does **not** live in OneDrive or any other file-sync folder (git inside a synced
+folder corrupts). The allowlist `.gitignore`
+(`templates/vault/.gitignore`) is deny-by-default and additionally hard-denies
+`career.toml`, `Offers/`, `Private/`, `*-state.json`, `jd-evidence/`, `Resume/out/`,
+`*.docx`, `*.pdf`, `*.svg` and `.obsidian/`. `career backup` refuses to run without it
+and aborts if a forbidden file is ever tracked.
+
+Because a second cloud copy (GitHub) now holds your job notes and resume source, keep the
+remote **private** and never add it as a remote of the public engine repo.

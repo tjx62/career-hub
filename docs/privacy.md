@@ -5,25 +5,44 @@ against mistakes.
 
 ## Layered controls
 
-1. **Two trees, physically separate.** Personal data lives in a private workspace (its own
-   local git, no remote). This repo never contains it — not via `.gitignore` hygiene but by
-   absence.
-2. **Deny-by-default `.gitignore`.** Everything ignored; tracked content is explicitly
-   allowlisted; new files are deliberate.
-3. **Pre-commit scanner** (`.git/hooks/pre-commit` → `scripts/precommit_scan.py`):
+1. **Two repos, physically separate.** Personal data lives in your vault, a *separate*
+   private git repo (its own `.git`, a private remote). This public repo never contains
+   it — not via `.gitignore` hygiene but by absence. Never add the vault's remote to a
+   clone of this repo, or the reverse.
+2. **Allowlist inside the vault, too.** The vault's `.gitignore`
+   (`templates/vault/.gitignore`) ignores everything except named note types, and always
+   denies the comp floor (`career.toml`), `Offers/`, `Private/`, agent/ingest state
+   (`*-state.json`, `jd-evidence/`), build output and editor state. `career backup`
+   fails closed without it and aborts if a forbidden file is tracked. It never
+   force-pushes.
+3. **Sensitive data never enters the vault.** Comp floor, exclude keywords, offer details
+   and negotiation notes live outside it (state dir / a local-only folder). The job note
+   holds only what the posting says. The redaction backstop strips emails, phone numbers
+   and absolute local paths from every generated line.
+4. **Deny-by-default `.gitignore` in this repo.** Everything ignored; tracked content is
+   explicitly allowlisted; new files are deliberate.
+5. **Pre-commit scanner** (`.git/hooks/pre-commit` → `scripts/precommit_scan.py`):
    - a denylist of the owner's identifiers, kept *outside both repos* in the user profile
      (ACL-limited; location overridable via the `CAREER_DENY` env var; never committed);
    - regex layers: email-like strings (with the `example.com` family exempt for fiction),
      phone-shaped strings, absolute user-profile paths (home-dir literals);
    - **fail closed**: if the denylist cannot be read, the commit is denied;
    - `--all` mode scans every tracked and untracked file (used before shared syncs).
-4. **Publish gate** (`scripts/prepublish_scan.py`): everything above over the full tree
+6. **Publish gate** (`scripts/prepublish_scan.py`): everything above over the full tree
    **and git history** (`git log -p --all`), plus gitleaks over all commits, an
    author-email check (GitHub noreply only), and a tracked-binaries check. First publish is
    one squashed orphan commit — no historical leak surface.
-5. **Example persona only**: "Alex Example", "Example Cloud Co", "Sample State University",
+7. **Example persona only**: "Alex Example", "Example Cloud Co", "Sample State University",
    `example.com` URLs. Sample PII in tests is composed at runtime from fragments so the
    committed source holds nothing scannable.
+
+## What the private remote holds
+
+Your job notes, company notes, resume source and preferences sit in a private GitHub repo
+(a cloud copy you accept in exchange for history, backup and phone sync). Use a private
+repo, enable two-factor auth, and prefer a fine-scoped token or SSH key for the phone.
+Posting text is untrusted input and is screened by the firewall before it reaches a note
+(see architecture).
 
 ## If the scanner fires
 

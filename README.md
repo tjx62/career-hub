@@ -1,17 +1,18 @@
 # career-hub
 
 A local-first job-hunting hub: a Markdown **resume block-bank + composer**, a plain-CLI
-**application tracker**, and an **Obsidian hub mirror** — designed so your private data
-lives in your own private workspace (local git, no remote) while the shareable repo
-contains only the engine, templates, and docs.
+**application tracker** (one Obsidian note per job, with a pipeline Sankey), and a
+**private git vault** for backup and phone sync — designed so your data lives in your own
+private vault repo while this shareable repo contains only the engine, templates, and docs.
 
 ```
-┌────────────────────┐      one-way, deterministic       ┌──────────────────────┐
-│ private workspace  │  …career sync-vault (dry-run by   │  Obsidian vault hub  │
-│ (your data; git)   │       default, hash-stamped)      │  (user-owned notes)  │
-└────────────────────┘                                   └──────────────────────┘
-        ▲                                                        │
-        └──── engine (this repo): career.py · templates · docs ──┘
+┌──────────────────────────────┐   git push (never forced)   ┌───────────────────────┐
+│ Career vault (your data)     │ ──────────────────────────▶ │ private GitHub remote │
+│ Jobs/ · Resume/ · Companies/ │ ◀── Obsidian Git (phone) ── │ (backup + sync)       │
+│ its own git repo             │                             └───────────────────────┘
+└──────────────────────────────┘
+        ▲   engine (this repo): career.py · templates · docs
+        └── comp floor, offers, ingest state stay OUTSIDE the vault (state dir)
 ```
 
 ## Quickstart
@@ -22,13 +23,14 @@ cd career-hub
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt   # Windows
 # (macOS/Linux: python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt)
 
-python career.py init "%USERPROFILE%/career-workspace"    # scaffolds the example persona
-python career.py compose cloud --workspace "%USERPROFILE%/career-workspace"
-#  -> <workspace>/out/Alex_Example_Cloud_Security.docx/.pdf  (pypdf gate: text layer + pages ≤ max)
+cp -r examples/vault "$HOME/Career"                    # the fictional example vault (not in OneDrive)
+python career.py compose cloud --home "$HOME/Career"
+#  -> <vault>/Resume/out/Alex_Example_Cloud_Security.docx/.pdf  (pypdf gate: text layer + pages ≤ max)
+python career.py backup --home "$HOME/Career" --init   # make the vault its own git repo + allowlist
 ```
 
-Then replace the fiction with you: fill `resume/resume-source.md` (the only resume file you
-hand-edit), swap block ids in `resume/tailored/*.md`, and work the tracker.
+Then replace the fiction with you: fill `Resume/resume-source.md` (the only resume file you
+hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 
 > Full walkthrough (with expected output): **[docs/onboarding.md](docs/onboarding.md)**
 
@@ -36,46 +38,58 @@ hand-edit), swap block ids in `resume/tailored/*.md`, and work the tracker.
 
 | Command | What it does |
 |---|---|
-| `init <ws>` | scaffold a workspace (example persona by default; `--blank` for empty templates) |
 | `compose <name>` | pick-list → markdown + `.docx`/`.pdf` with a pypdf gate (text layer readable, pages ≤ max) |
 | `verify <lane> --golden <md> [--pdf <pdf>]` | byte-identical regression gate; composes into a temp dir, never overwrites approved exports |
-| `add` | new posting: allocates `J-###`, enforces the dedupe key, blocks excluded employers, warns on below-floor comp |
-| `status <J-xxx> <state>` | move a posting: `matrix → tailored → applied → screen → interview → offer / closed / excluded / hold` |
-| `check` | tracker integrity + settings validity + mirror staleness (read-only) |
-| `sync-vault` | regenerate the Obsidian mirrors + managed application-record blocks (dry-run by default; `--write` applies) |
+| `add` | new posting: creates `Jobs/J-### …md`, enforces the dedupe key, blocks excluded employers, warns on below-floor comp |
+| `status <J-xxx> <state>` | move a posting: `matrix → tailored → applied → screen → interview → offer / closed / excluded / hold` (bumps `reached`) |
+| `outcome <J-xxx> <value>` | record how it ended: not-selected / ghosted / withdrew / accepted / declined (`--clear` reopens) |
+| `check` | settings validity + generated-note staleness + conflict copies (read-only) |
+| `sync-vault` | regenerate the dashboard, Ingest Log, Jobs.base and Companies managed blocks (dry-run by default; `--write` applies) |
+| `report` | KPI row + Pipeline Sankey SVGs for 30d/90d/all (dry-run by default) |
+| `backup` | commit the vault's git repo and push to its private remote; `--init` creates the repo + allowlist `.gitignore`; never force-pushes |
+| `migrate --from <old workspace> --to <vault>` | one-off: old tracker table → job notes (dry-run by default; `--write`; `--undo <ts>`) |
+| `check-jd`, `render-latex`, `init` | posting hygiene firewall; styled LaTeX resume; scaffold a legacy workspace |
 
 Home resolution (`engine/paths.py`): `--home`, else `$CAREER_VAULT`, else walk up from the CWD
 for a vault (a folder with a hidden `.career/`) or an old-style workspace (`career.toml`).
 `--workspace` and `$CAREER_HOME` still work but are deprecated. In a vault, resume files live in
-`Resume/`, durable machine files (canary phrases, config) in `.career/`, and local-only state
-(JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
+`Resume/`, durable machine files (canary phrases, non-sensitive config) in `.career/`, and
+local-only state (JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
 (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `~/.local/state/career-hub`).
-`check` scans the whole vault tree for conflict copies. `add`/`status`/`sync-vault` still need an
-old-style workspace until the job-note port lands. All commands: `python career.py --help`.
+All commands: `python career.py --help`.
+
+### Backup
+
+`career backup --init` runs `git init` in the vault and installs the allowlist `.gitignore`
+(no remote is added). Add your **private** remote yourself, then `career backup` commits and
+pushes. With a repo present, `add`/`status`/`outcome`/`sync-vault --write`/`report --write`
+auto-commit (set `[backup] auto_commit = false` in `.career/config.toml` to stop; set
+`auto_push = true` to also push). A rejected push is reported, never forced.
 
 ## Where your data lives (one source of truth per type)
 
-| Data | Canonical home | Never in the repo |
+| Data | Canonical home | Leaves the machine? |
 |---|---|---|
-| Resume block bank + pick lists | workspace `resume/resume-source.md`, `resume/tailored/` | ✅ |
-| Resume exports (.docx/.pdf) | workspace `resume/` + `resume/out/` (build artifacts) | ✅ |
-| Application pipeline | workspace `jobs/tracker.md` | ✅ |
-| Intake, prior resumes, LinkedIn copy | workspace | ✅ |
-| Filters, comp floor, vault path | workspace `career.toml` | ✅ |
-| Agent state (ingest ledger) | workspace `jobs/ingest-state.json` | ✅ |
+| Job pipeline (one note per job) | vault `Jobs/` | private vault remote only |
+| Resume block bank + pick lists, intake | vault `Resume/` | private vault remote only |
+| Resume exports (.docx/.pdf) | vault `Resume/out/` | no (git-ignored) |
+| Company notes, preferences | vault `Companies/`, `Career Settings.md` | private vault remote only |
+| Comp floor, exclude keywords | state dir `career.toml` | never |
+| Offers / negotiation | local folder outside the vault | never |
+| Agent state (ingest ledger, board state), JD evidence | state dir | never |
 | Engine, templates, docs, example persona | **this repo** | no personal data, ever |
 
 Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architecture:
-**[docs/architecture.md](docs/architecture.md)**
+**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)**
 
 ## Safety rules (enforced, not aspirational)
 
 - **Fail-closed settings**: a malformed `Career Settings.md` **aborts** sync/ingest rather
   than ever resurfacing an excluded employer. A settings-error banner appears on the dashboard.
-- **Hand-edit detection**: mirror files are hashed (`.vault-sync.json`, keyed by vault);
-  a hand-edited mirror is skipped and reported — never clobbered.
+- **Hand-edit detection**: generated notes are hashed (ledger in the state dir, keyed by vault);
+  a hand-edited generated note is skipped and reported — never clobbered.
 - **Redaction backstop**: emails, phone numbers and absolute local paths never reach the
-  cloud-synced vault.
+  vault (and so never the private remote).
 - **Pre-commit + publish gates**: a denylist (kept outside the repo, ACL-limited to you)
   plus email/phone/path regexes block every commit; `scripts/prepublish_scan.py` runs the
   same checks over the full tree and git history before anything is shared.

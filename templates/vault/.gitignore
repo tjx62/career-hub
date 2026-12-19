@@ -1,0 +1,36 @@
+# Vault backup allowlist (copied into the vault by `career backup --init`).
+# The vault is its own PRIVATE git repo; this file decides what may ever leave the machine.
+# Allowlist first (everything ignored unless named), then hard denials that always win.
+*
+!*/
+!.gitignore
+!*.md
+!*.base
+!*.tex
+!.career/
+!.career/schema.json
+!.career/config.toml
+!.career/canary-phrases.txt
+!.career/migration/**
+
+# --- never back up (these lines win over the allowlist above) ---
+# comp floor, offers, negotiation notes, anything private
+career.toml
+Private/
+private/
+Offers/
+offers/
+# ingest / agent / sync state and evidence
+*-state.json
+.vault-sync.json
+jd-evidence/
+locks/
+# rebuildable build output and generated charts
+**/out/
+*.docx
+*.pdf
+*.svg
+# editor state, trash, temp files
+.obsidian/
+.trash/
+*.tmp-*

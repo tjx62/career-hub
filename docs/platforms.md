@@ -8,12 +8,27 @@
 
 ## Windows notes
 
-- Keep the workspace OUT of OneDrive / known-folder-move (the vault is cloud-synced on
-  purpose; the workspace is not).
+- **Keep the vault OUT of OneDrive / known-folder-move.** The vault is a git repo; git
+  inside a file-synced folder corrupts its index. Put it somewhere local
+  (e.g. `%USERPROFILE%/Career`). The state dir (`%LOCALAPPDATA%/career-hub`) is local too.
 - The engine writes text files with `newline="\n"` so byte-for-byte golden gates stay
-  measurable regardless of `core.autocrlf`.
+  measurable regardless of `core.autocrlf`. Set `core.autocrlf=false` (or `input`) in the
+  vault repo so the phone and PC do not fight over line endings.
 - `career.py` runs fine from PowerShell or Git Bash. In Git Bash, prefer forward-slash
   Windows paths (`%USERPROFILE%/...` style) when passing native tool arguments.
+- Under WSL, reach the vault through its `/mnt/c/...` path only if the vault lives on the
+  Windows drive; run git from the same side as the vault repo so there is one set of file
+  permissions and line endings.
+
+## Phone (Obsidian Git)
+
+Phones sync through the **Obsidian Git** community plugin against the same private GitHub
+remote: clone the vault repo into the phone vault, authenticate with a token or SSH key,
+and set the plugin to pull on open and commit-and-push on an interval. Obsidian mobile
+git is slower and less capable than desktop; keep edits small, pull before editing, and
+commit/push when done. A job edited on the phone and by the CLI at the same time is an
+ordinary git merge (per-property, one small file); resolve it in a desktop git client.
+`career backup` never force-pushes and reports a rejected push instead of overriding it.
 
 ## Rendering notes
 
@@ -23,17 +38,17 @@
 - In the .docx, Calibri is only a font *name*; machines without it fall back silently —
   ATS parsers read text, not fonts.
 - The pypdf gate asserts the extracted text layer is readable and pages ≤ `max_pages`
-  (default 2, from `career.toml `[engine] max_pages``).
+  (default 2, from `[engine] max_pages` in `.career/config.toml`).
 
 ## Optional: scheduled freshness (Windows Task Scheduler)
 
 If you run the tracker by hand, nothing is scheduled. If you also use an assistant that
-refreshes the mirrors, you can audit staleness on a clock. Example (dry-run check, never
+refreshes the generated notes, you can audit staleness on a clock. Example (dry-run check, never
 mutates): a daily task running
 
 ```
-"C:\path\to\venv\Scripts\python.exe" "C:\path\to\career-hub\career.py" check --workspace "C:\path\to\workspace"
+"C:\path\to\venv\Scripts\python.exe" "C:\path\to\career-hub\career.py" check --home "C:\path\to\Career"
 ```
 
-`check` exits 3 when the mirror is stale — point your task monitor at that exit code. The
+`check` exits 3 when generated notes are stale — point your task monitor at that exit code. The
 example here is documentation only; this repo ships no scheduler integration.

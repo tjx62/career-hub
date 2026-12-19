@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · outcome · check · sync-vault · report · migrate.
+Commands: init · compose · verify · add · status · outcome · check · sync-vault · report · migrate · backup.
 `add`, `status` and `outcome` read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from engine import backup as backup_mod  # noqa: E402
 from engine import migrate as migrate_mod  # noqa: E402
 from engine import paths  # noqa: E402
 from engine import report  # noqa: E402
@@ -139,6 +140,7 @@ def cmd_add(args) -> int:
     print(f"added {new_id} - {args.company} / {args.role}")
     for w in warnings:
         print(f"warning: {w}")
+    backup_mod.auto_commit(vault, f"career: add {new_id}")
     return 0
 
 
@@ -151,6 +153,7 @@ def cmd_status(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"{args.jid}: {old} -> {new}")
+    backup_mod.auto_commit(vault, f"career: {args.jid} status {new}")
     return 0
 
 
@@ -167,6 +170,7 @@ def cmd_outcome(args) -> int:
         return 1
     shown = "(cleared)" if args.clear else args.value
     print(f"{args.jid}: outcome -> {shown}" + (f" (status {old} -> {new})" if old != new else ""))
+    backup_mod.auto_commit(vault, f"career: {args.jid} outcome {shown}")
     return 0
 
 
@@ -222,6 +226,8 @@ def cmd_sync_vault(args) -> int:
         print(line)
     print(f"{'written' if args.write else 'dry-run'}: "
           f"{skipped_notes + skipped_blocks} hand-edit/conflict skip(s)")
+    if args.write:
+        backup_mod.auto_commit(vault, "career: sync-vault")
     return 0
 
 
@@ -245,6 +251,8 @@ def cmd_report(args) -> int:
         print(line)
     print(f"{'written' if args.write else 'dry-run'}: {skipped} hand-edit skip(s); "
           "run sync-vault to refresh the dashboard card")
+    if args.write:
+        backup_mod.auto_commit(vault, "career: report")
     return 0
 
 
@@ -342,10 +350,31 @@ def cmd_migrate(args) -> int:
             return 2
         stamp = migrate_mod.apply_plan(plan)
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
+        if stamp:
+            backup_mod.auto_commit(Path(args.to), f"career: migrate {stamp}")
         return 0
     except migrate_mod.MigrateError as e:
         print(f"migrate: {e}", file=sys.stderr)
         return 2
+
+
+def cmd_backup(args) -> int:
+    """Commit the vault's git repo and push to its private remote (never forced)."""
+    home = get_home(args)
+    vault = resolve_vault(args, load_config(home), home=home)
+    write = not args.dry_run
+    try:
+        if args.init:
+            for line in backup_mod.init_repo(vault, write=write):
+                print(line)
+        res = backup_mod.run_backup(vault, write=write, push=not args.no_push,
+                                    message=args.message or "career: backup")
+    except backup_mod.BackupError as e:
+        print(f"backup: {e}", file=sys.stderr)
+        return 1
+    for line in res.lines:
+        print(line)
+    return 0 if res.ok else 1
 
 
 def main(argv=None) -> int:
@@ -456,6 +485,16 @@ def main(argv=None) -> int:
     p.add_argument("--vault")
     p.add_argument("--write", action="store_true", help="write Reports/pipeline-*.svg (default: dry-run)")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("backup", help="commit the vault git repo and push to its private remote (never forced)")
+    p.add_argument("--home", help="career home: the vault root")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--vault")
+    p.add_argument("--init", action="store_true", help="git init the vault and install the allowlist .gitignore (no remote is added)")
+    p.add_argument("--no-push", action="store_true", help="commit only")
+    p.add_argument("--dry-run", action="store_true", help="show what would be committed/pushed, change nothing")
+    p.add_argument("-m", "--message", help="commit message (default: 'career: backup')")
+    p.set_defaults(func=cmd_backup)
 
     args = ap.parse_args(argv)
     return args.func(args)
