@@ -17,20 +17,39 @@ private vault repo while this shareable repo contains only the engine, templates
 
 ## Quickstart
 
+You need Python 3.11+ and git. Keep the vault **outside** OneDrive and other file-sync folders
+(it becomes a git repo).
+
 ```bash
 git clone https://github.com/tjx62/career-hub
 cd career-hub
-python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt   # Windows
-# (macOS/Linux: python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt)
+python3 -m venv .venv                   # Windows: python -m venv .venv
+source .venv/bin/activate               # PowerShell: .venv\Scripts\Activate.ps1   Git Bash: source .venv/Scripts/activate
+python -m pip install -r requirements.txt
 
-cp -r examples/vault "$HOME/Career"                    # the fictional example vault (not in OneDrive)
-python career.py compose cloud --home "$HOME/Career"
-#  -> <vault>/Resume/out/Alex_Example_Cloud_Security.docx/.pdf  (pypdf gate: text layer + pages ≤ max)
-python career.py backup --home "$HOME/Career" --init   # make the vault its own git repo + allowlist
+cp -r examples/vault "$HOME/Career"     # the fictional example vault; PowerShell: Copy-Item -Recurse examples\vault "$HOME\Career"
+export CAREER_VAULT="$HOME/Career"      # PowerShell: $env:CAREER_VAULT = "$HOME\Career"
+
+python career.py compose cloud          # -> <vault>/Resume/out/Alex_Example_Cloud_Security.docx/.pdf (pypdf gate)
+python career.py check                  # settings + notes + staleness, read-only
+python career.py report                 # pipeline numbers (dry-run; --write saves the Sankey SVGs)
+python career.py backup --init          # make the vault its own git repo + allowlist .gitignore (no remote)
 ```
+
+(Run those from the clone, with the venv active; if you would rather not activate it, call
+`.venv/bin/python` (Windows: `.venv\Scripts\python`) instead of `python`.) `backup --init` needs a
+git identity: if it stops and prints a fix, run the `git config user.name` / `user.email` lines
+it shows, then re-run it.
 
 Then replace the fiction with you: fill `Resume/resume-source.md` (the only resume file you
 hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
+
+> **Finding jobs.** Automatic job finding (watching boards and alert emails, then calling
+> `add`) needs an **outside agent** you run yourself; see
+> [docs/agent-contracts.md](docs/agent-contracts.md) for what such an agent may rely on. Without
+> one, nothing finds jobs for you: you add each posting by hand with
+> `python career.py add --company ... --role ... --comp ... --lane ... --url ...`, then move it
+> along with `status` and `outcome`.
 
 > Full walkthrough (with expected output): **[docs/onboarding.md](docs/onboarding.md)**
 
@@ -48,11 +67,10 @@ hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 | `report` | KPI row + Pipeline Sankey SVGs for 30d/90d/all (dry-run by default) |
 | `backup` | commit the vault's git repo and push to its private remote; `--init` creates the repo + allowlist `.gitignore`; never force-pushes |
 | `migrate --from <old workspace> --to <vault>` | one-off: old tracker table → job notes (dry-run by default; `--write`; `--undo <ts>`) |
-| `check-jd`, `render-latex`, `init` | posting hygiene firewall; styled LaTeX resume; scaffold a legacy workspace |
+| `check-jd`, `render-latex` | posting hygiene firewall; styled LaTeX resume |
 
 Home resolution (`engine/paths.py`): `--home`, else `$CAREER_VAULT`, else walk up from the CWD
-for a vault (a folder with a hidden `.career/`) or an old-style workspace (`career.toml`).
-`--workspace` and `$CAREER_HOME` still work but are deprecated. In a vault, resume files live in
+for a vault (a folder with a hidden `.career/`). In a vault, resume files live in
 `Resume/`, durable machine files (canary phrases, non-sensitive config) in `.career/`, and
 local-only state (JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
 (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `$XDG_STATE_HOME/career-hub`,

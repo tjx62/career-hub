@@ -18,13 +18,13 @@ owner: user
 
 - In Gmail, create filters that auto-forward `from:linkedin.com` and `from:indeed.com`
   alert emails to your ingestion inbox (wherever your assistant reads mail — the address
-  belongs in the private workspace config, never in synced notes).
+  belongs in your state-dir config, never in synced notes).
 - Manual alternative: open the posting yourself and run the `add` command below.
 
 ## Adding a posting
 
     python career.py add --company "Employer" --role "Title" --comp '$160-210K' \
-        --lane security --url "https://boards.example.com/employer/req-1" --workspace <WS>
+        --lane security --url "https://boards.example.com/employer/req-1" --home "<your vault>"
 
 - `add` allocates the next `J-###`, enforces the dedupe key, refuses an excluded employer
   (`--force` overrides) and warns on below-floor comp.

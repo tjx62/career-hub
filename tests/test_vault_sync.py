@@ -102,7 +102,7 @@ class VaultSyncTests(unittest.TestCase):
         self.assertIn("J-007", [r.id for r in excluded])
 
     def test_conflict_copy_detection(self):
-        self.assertTrue(vs.is_conflict_copy(Path("Career Hub - TAYLOR-DESKTOP.md")))
+        self.assertTrue(vs.is_conflict_copy(Path("Career Hub - LAPTOP-EXAMPLE.md")))
         self.assertTrue(vs.is_conflict_copy(Path("Career Reference (1).md")))
         self.assertFalse(vs.is_conflict_copy(Path("Slack - Salesforce.md")))
         self.assertFalse(vs.is_conflict_copy(Path("Career Hub.md")))
@@ -294,11 +294,11 @@ class VaultSyncTests(unittest.TestCase):
         self.assertEqual(before, {p: p.read_bytes() for p in before})
 
     def test_conflict_copy_reported(self):
-        (self.vault / "Career Hub - TAYLOR-DESKTOP.md").write_text("x", encoding="utf-8")
+        (self.vault / "Career Hub - LAPTOP-EXAMPLE.md").write_text("x", encoding="utf-8")
         (self.vault / "Slack - Salesforce.md").write_text("x", encoding="utf-8")
         log = []
         vs.sync(self.ctx, write=False, log=log)
-        self.assertTrue(any("CONFLICT-COPY" in l and "Career Hub - TAYLOR-DESKTOP.md" in l for l in log))
+        self.assertTrue(any("CONFLICT-COPY" in l and "Career Hub - LAPTOP-EXAMPLE.md" in l for l in log))
         self.assertFalse(any("Slack - Salesforce.md" in l for l in log))
 
     def test_hyphenated_role_in_job_note_is_not_a_conflict_copy(self):

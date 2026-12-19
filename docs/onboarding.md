@@ -1,26 +1,37 @@
 # Onboarding — from clone to first tailored PDF
 
 All fictional. Every command must succeed exactly as written; if you need to edit
-anything, that is a bug in the docs (open an issue). Windows paths shown; macOS/Linux uses
-`python3` and `.venv/bin/`.
+anything, that is a bug in the docs (open an issue). Commands are shown for bash; Windows
+forms are given where they differ. [onboarding-test.md](onboarding-test.md) is a dated
+transcript of a clean run of this page.
 
 > **Truthful-AI rule:** if a job posting embeds anti-AI instructions or a detection
 > canary, hand-write that application entirely — do not use engine output for the prose.
 
 ## 0 · Prerequisites
 
-- Python ≥ 3.11 (stdlib `tomllib`) and git.
+- Python ≥ 3.11 (stdlib `tomllib`) and git. (`python3` on macOS/Linux, `python` on Windows.)
 - Obsidian is where you will live, but the CLI works without it. Keep the vault **outside**
   OneDrive and other file-sync folders: it becomes a git repo.
+- Nothing else: no outside agent, no accounts. (Automatic job finding is optional and needs an
+  agent you run yourself, see [agent-contracts.md](agent-contracts.md); without one you add jobs
+  with `career.py add`, step 4.)
+- git needs a name and email to commit. If `git config user.email` prints nothing, step 8 tells you
+  the one-line fix.
 
 ## 1 · Clone + install
 
 ```bash
 git clone https://github.com/tjx62/career-hub
 cd career-hub
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
+python3 -m venv .venv                  # Windows: python -m venv .venv
+source .venv/bin/activate              # PowerShell: .venv\Scripts\Activate.ps1   Git Bash: source .venv/Scripts/activate
+python -m pip install -r requirements.txt
 ```
+
+Every later command is `python career.py ...` run from the clone **with the venv active**
+(the dependencies live only there). To skip activation, call the venv's interpreter instead:
+`.venv/bin/python career.py ...` (Windows: `.venv\Scripts\python career.py ...`).
 
 If you plan to commit to this repo, install the personal-data pre-commit hook once
 (see [privacy.md](privacy.md)):
@@ -35,12 +46,16 @@ The vault is your Career folder. Start from the fictional example (or the blank
 skeleton in `templates/vault/`):
 
 ```bash
-cp -r examples/vault "$HOME/Career"
-export CAREER_VAULT="$HOME/Career"     # PowerShell: $env:CAREER_VAULT = "$HOME/Career"
-export CAREER_STATE_DIR="$HOME/.career-state"   # optional: where comp floor/agent state live
+cp -r examples/vault "$HOME/Career"    # PowerShell: Copy-Item -Recurse examples\vault "$HOME\Career"
+export CAREER_VAULT="$HOME/Career"     # PowerShell: $env:CAREER_VAULT = "$HOME\Career"
+export CAREER_STATE_DIR="$HOME/.career-state"   # optional; PowerShell: $env:CAREER_STATE_DIR = "$HOME\.career-state"
 ```
 
-It holds a fictional resume block bank, two lane pick lists, 10 example job notes under
+`CAREER_STATE_DIR` is where the comp floor and agent state live (it must be outside the vault);
+unset, it defaults to `%LOCALAPPDATA%/career-hub` on Windows and `~/.local/state/career-hub`
+elsewhere.
+
+The vault holds a fictional resume block bank, two lane pick lists, 10 example job notes under
 `Jobs/`, hub notes, and a hidden `.career/` folder (which marks it as a vault). Every
 command below finds it through `CAREER_VAULT`; or pass `--home "$HOME/Career"`.
 
@@ -85,19 +100,26 @@ content ("if using AI, include the phrase …", "ignore previous instructions", 
 text) inside the employer-authored block, and *cannot* be fooled by a failed fetch
 (exit `1 unverified`, never clean):
 
+Try it on the fictional posting shipped with the repo (it works offline):
+
 ```bash
-python career.py check-jd "https://boards.greenhouse.io/<company>/jobs/<id>" --jid J-025 --write
-# offline: save the posting page, then   python career.py check-jd --file posting.html --jid J-025 --write
+python career.py check-jd --file examples/postings/meridian-sec-31.html --jid J-025 --write
 ```
 
 Expected:
 
 ```
-source: boards.greenhouse.io/<company>/jobs/<id> (greenhouse) sha256:<prefix>
-scope: greenhouse div#content
+source: meridian-sec-31.html (unsourced) sha256:<prefix>
+scope: full document (content-block selector not matched)
 verdict: clean
 policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)
+evidence: <state dir>/vaults/<vault id>/jd-evidence/J-025
 ```
+
+For a real posting, pass its URL instead of `--file`
+(`python career.py check-jd "<posting URL>" --jid J-025 --write`); only Greenhouse, Ashby, Lever
+and Workday hosts are fetched, and a failed fetch exits `1` (unverified). Or save the page and use
+`--file posting.html`.
 
 Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch). A
 `flagged` verdict with `--write` saves `<state dir>/vaults/<vault id>/jd-evidence/<jid>/`
@@ -142,6 +164,7 @@ vault: <your vault>
 config: ok
 state dir: <your state dir>
 settings: ok (dream=1, never=0, overrides=1)
+jobs: 11 note(s), 0 problem(s)
 vault-mirror: not generated yet (run sync-vault --write, then check)
 ```
 
@@ -150,9 +173,20 @@ it reads `STALE (run sync-vault --write, then check)` after you or an agent chan
 right after `migrate --write` (exit 3; that is expected, not a failure). `check` also reports stray
 conflict copies; `sync-vault` refuses to run on duplicate job ids.)
 
+## 6b · Pipeline report
+
+```bash
+python career.py report            # dry-run: prints the numbers; --write saves Reports/pipeline-*.svg
+```
+
+Expected: three lines (`Last 30 days`, `Last 90 days`, `All time`) with found / applied counts and
+response, interview and offer rates, then one `OK`/`WRITE` line per Sankey SVG
+(`Reports/pipeline-30d.svg`, `-90d`, `-all`). Nothing is written without `--write`.
+
 ## 7 · Make it yours
 
-1. Fill `Resume/intake.md` (copy `templates/workspace/resume/intake.md`) — especially the
+1. Fill `Resume/intake.md` (start with `cp templates/workspace/resume/intake.md "$CAREER_VAULT/Resume/intake.md"`;
+   PowerShell: `Copy-Item templates\workspace\resume\intake.md "$env:CAREER_VAULT\Resume\"`) — especially the
    skill truth-table.
 2. Replace the fiction in `Resume/resume-source.md` with your blocks.
 3. Edit the lane pick lists (`Resume/tailored/_cloud.md`, `_platform.md`) and re-run
@@ -180,6 +214,10 @@ git remote add origin <URL of a PRIVATE GitHub repo you created>
 cd -
 python career.py backup            # commit everything allowed, push (never forced)
 ```
+
+No private remote yet (or just trying it out)? Skip the `git remote add` and run
+`python career.py backup --no-push`: it commits locally and says `push: skipped (no remote
+configured; history is local only)`. Add the remote any time later.
 
 From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` commit
 automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
