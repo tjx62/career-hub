@@ -13,6 +13,9 @@
 !examples/**
 !tests/**
 !scripts/**
+!AGENTS.md
+!.github/
+!.github/**
 __pycache__/
 *.pyc
 tests/_tmp/

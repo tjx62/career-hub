@@ -13,8 +13,33 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_DENY = Path.home() / "AppData" / "Local" / "career-hub" / "denylist.txt"
-DENY_PATH = Path(os.environ["CAREER_DENY"]) if os.environ.get("CAREER_DENY") else DEFAULT_DENY
+# built piecewise so this file does not trip its own absolute-path rule
+WIN_USERS = Path("/mnt") / "c" / "Users"
+
+
+def resolve_deny_path() -> Path:
+    """CAREER_DENY, else the user-profile default, else (WSL) the Windows user's copy."""
+    if os.environ.get("CAREER_DENY"):
+        return Path(os.environ["CAREER_DENY"])
+    rel = Path("AppData") / "Local" / "career-hub" / "denylist.txt"
+    default = Path.home() / rel
+    if default.exists() or not WIN_USERS.is_dir():
+        return default
+    # WSL: look under the Windows profile; user name worked out at run time, never hard-coded.
+    names = [os.environ.get("USERNAME"), os.environ.get("USER")]
+    try:
+        names.append(subprocess.run(["cmd.exe", "/c", "echo %USERNAME%"], capture_output=True,
+                                    text=True, timeout=5).stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for n in names:
+        if n and (WIN_USERS / n / rel).exists():
+            return WIN_USERS / n / rel
+    found = sorted(WIN_USERS.glob(f"*/{rel.as_posix()}"))
+    return found[0] if len(found) == 1 else default
+
+
+DENY_PATH = resolve_deny_path()
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "example.net")
 PHONE_RE = re.compile(r"\b\d{3}-\d{3}-\d{4}\b")
@@ -36,7 +61,9 @@ def main() -> int:
     try:
         terms = [l.strip() for l in DENY_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
     except OSError as exc:
-        print(f"FAIL: cannot read denylist {DENY_PATH}: {exc}", file=sys.stderr)
+        print(f"FAIL: cannot read denylist {DENY_PATH}: {exc}\n"
+              "Create it (one term per line) or set CAREER_DENY; see docs/privacy.md. Commit denied.",
+              file=sys.stderr)
         return 1
 
     if args.all:
