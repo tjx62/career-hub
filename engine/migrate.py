@@ -251,20 +251,45 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
 
 # ---------------------------------------------------------------- planning
 
-def _walk(root: Path, skipped: list[str] | None = None):
-    """Regular files under root. Symlinks are never followed (they could point at local-only
-    data such as the comp floor); they are reported instead."""
-    if root.is_symlink():
-        if skipped is not None:
-            skipped.append(f"{root.name} (symlink, not followed)")
-        return
+def _is_link(p: Path) -> bool:
+    """Symlink, or a Windows junction / any other reparse point."""
+    if p.is_symlink():
+        return True
+    isj = getattr(os.path, "isjunction", None)
+    if isj and isj(p):
+        return True
+    try:
+        attrs = getattr(os.lstat(p), "st_file_attributes", 0)
+    except OSError:
+        return False
+    return bool(attrs & 0x400)      # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def assert_no_links(*roots, label: str = "") -> None:
+    """Fail closed: refuse if ANY symlink/junction/reparse point exists on the way to a root
+    (every existing ancestor, the root itself) or anywhere underneath it. Names the path."""
+    for root in roots:
+        if root is None:
+            continue
+        p = Path(os.path.abspath(root))
+        for q in [p, *p.parents]:
+            if q.exists() or q.is_symlink():
+                if _is_link(q):
+                    raise MigrateError(f"symlink/junction at {q} (on the path to {p}); refusing to run")
+        if not p.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(p, followlinks=False):
+            for name in [*dirnames, *filenames]:
+                q = Path(dirpath) / name
+                if _is_link(q):
+                    raise MigrateError(f"symlink/junction at {q}; refusing to run")
+
+
+def _walk(root: Path):
     for p in sorted(root.rglob("*")):
         if set(p.relative_to(root).parts[:-1]) & SKIP_DIRS:
             continue
-        if p.is_symlink():
-            if skipped is not None:
-                skipped.append(f"{p.relative_to(root.parent).as_posix()} (symlink, not followed)")
-        elif p.is_file():
+        if p.is_file():
             yield p
 
 
@@ -297,12 +322,8 @@ def _toml_dump(tables: dict, top: dict | None = None) -> str:
 
 
 def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
+    assert_no_links(workspace, vault, state_dir)
     ws, vt, sd = Path(workspace).resolve(), Path(vault).resolve(), Path(state_dir).resolve()
-    def inside(p: Path) -> bool:
-        return p.resolve() == ws or ws in p.resolve().parents
-    for sub in ("jobs", "jobs/tracker.md", "career.toml", "resume", "out", "offers"):
-        if (ws / sub).exists() and not inside(ws / sub):
-            raise MigrateError(f"{sub} is a symlink leading outside the workspace; refusing")
     if not (ws / "jobs" / "tracker.md").is_file():
         raise MigrateError(f"{ws}: no jobs/tracker.md (is this a workspace?)")
     def nested(x: Path, y: Path) -> bool:
@@ -374,9 +395,6 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     def add_file(kind, root, rel, src: Path):
         known.add(src)
-        if src.is_symlink() or not (ws in src.resolve().parents):
-            plan.unrecognised.append(f"{src.relative_to(ws).as_posix()} (symlink, not followed)")
-            return
         a = Action(kind, root, rel, src=src)
         _classify(a)
         twin = next((x for x in plan.actions if x.root == root and x.rel == rel), None)
@@ -391,14 +409,14 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     res = ws / "resume"
     if res.is_dir():
-        for p in _walk(res, plan.unrecognised):
+        for p in _walk(res):
             if p.suffix.lower() in SKIP_SUFFIX:
                 plan.unrecognised.append(p.relative_to(ws).as_posix() + " (legacy script, not copied)")
                 continue
             add_file("resume", "vault", "Resume/" + p.relative_to(res).as_posix(), p)
     out = ws / "out"
     if out.is_dir():
-        for p in _walk(out, plan.unrecognised):
+        for p in _walk(out):
             add_file("resume", "vault", "Resume/out/" + p.relative_to(out).as_posix(), p)
     jobs_ws = ws / "jobs"
     canary = jobs_ws / "canary-phrases.txt"
@@ -411,10 +429,10 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         add_file("state", "state", "ingest-log.md", il)
     for t in STATE_TREES:
         if (jobs_ws / t).is_dir():
-            for p in _walk(jobs_ws / t, plan.unrecognised):
+            for p in _walk(jobs_ws / t):
                 add_file("state", "state", f"{t}/{p.relative_to(jobs_ws / t).as_posix()}", p)
     if (ws / "offers").is_dir():
-        for p in _walk(ws / "offers", plan.unrecognised):
+        for p in _walk(ws / "offers"):
             add_file("state", "state", "offers/" + p.relative_to(ws / "offers").as_posix(), p)
     vs_ledger = jobs_ws / ".vault-sync.json"
     if vs_ledger.exists():
@@ -553,26 +571,12 @@ def _new_dirs(base: Path, dest: Path) -> list[str]:
     return out
 
 
-def _check_dest(plan: Plan, a: Action) -> None:
-    """Refuse a destination that resolves (via symlinks) outside its root, into the workspace,
-    or into the other root: floor/offers/state must never reach the vault, the workspace is never written."""
-    base = plan.root_path(a.root).resolve()
-    other = (plan.state_dir if a.root == "vault" else plan.vault).resolve()
-    real = (plan.root_path(a.root) / a.rel).parent.resolve()
-    for bad, what in ((plan.workspace, "the workspace"), (other, "the other root")):
-        if real == bad or bad in real.parents:
-            raise MigrateError(f"{a.root}:{a.rel} resolves into {what} through a symlink; refusing")
-    if real != base and base not in real.parents:
-        raise MigrateError(f"{a.root}:{a.rel} resolves outside its root through a symlink; refusing")
-
-
 def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
     """Create everything marked ``create``; returns the run timestamp (None if nothing to do)."""
     todo = [a for a in plan.actions if a.state == "create"]
     if not todo:
         return None
-    for a in todo:
-        _check_dest(plan, a)     # all-or-nothing: check before the first write
+    assert_no_links(plan.workspace, plan.vault, plan.state_dir)     # again right before the first write
     if stamp is None:
         t = datetime.now(timezone.utc)
         while (plan.vault / MIG_DIR / t.strftime("%Y%m%dT%H%M%SZ")).exists():
@@ -581,7 +585,6 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
     mdir = plan.vault / MIG_DIR / stamp
     if mdir.exists():
         raise MigrateError(f"migration {stamp} already exists")
-    _check_dest(plan, Action("manifest", "vault", (MIG_DIR / stamp / "manifest.json").as_posix()))
     created, dirs = [], []
     man = {"schema": 1, "created": stamp, "workspace": str(plan.workspace),
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
@@ -613,7 +616,7 @@ def _atomic_json(path: Path, obj) -> None:
 
 
 def undo(vault, stamp: str) -> list[str]:
-    vt = Path(vault).resolve()
+    vt = Path(os.path.abspath(vault))
     if not re.fullmatch(r"[0-9TZ]+", stamp or ""):
         raise MigrateError(f"bad timestamp {stamp!r}")
     mfile = vt / MIG_DIR / stamp / "manifest.json"
@@ -623,24 +626,16 @@ def undo(vault, stamp: str) -> list[str]:
     if man.get("undone"):
         return [f"migration {stamp} was already undone"]
     sd = Path(man["state_dir"])
-    if sd.resolve() != sd or str(vt.resolve()) != man["vault"]:
-        raise MigrateError("the state dir or vault was redirected (symlink) since the migration; nothing undone")
+    if str(vt.resolve()) != man["vault"]:
+        raise MigrateError("this is not the vault that was migrated; nothing undone")
+    assert_no_links(vt, sd, man.get("workspace"))
     ws_real = Path(man["workspace"]).resolve() if man.get("workspace") else None
     for r in (vt.resolve(), sd):
         if ws_real and (r == ws_real or ws_real in r.parents or r in ws_real.parents):
             raise MigrateError("the vault or state dir now overlaps the workspace; nothing undone")
-    # validate every path first (symlinks must not lead out of the vault/state dir): all-or-nothing
     for f in man["files"]:
-        if f["root"] not in ("vault", "state"):
-            raise MigrateError(f"bad manifest entry {f.get('rel')!r}")
-        base = (vt if f["root"] == "vault" else sd).resolve()
-        p = (vt if f["root"] == "vault" else sd) / f["rel"]
-        real = p.parent.resolve()
-        if (real != base and base not in real.parents) or p.is_symlink() or ".." in Path(f["rel"]).parts:
-            raise MigrateError(f"{f['root']}:{f['rel']} resolves outside its root through a symlink; nothing undone")
-    mreal = mfile.parent.resolve()
-    if vt.resolve() not in mreal.parents:
-        raise MigrateError("the migration folder resolves outside the vault; nothing undone")
+        if f["root"] not in ("vault", "state") or ".." in Path(f["rel"]).parts or Path(f["rel"]).is_absolute():
+            raise MigrateError(f"bad manifest entry {f.get('rel')!r}; nothing undone")
     log, kept = [], 0
     for f in reversed(man["files"]):
         base = vt if f["root"] == "vault" else sd
@@ -655,7 +650,7 @@ def undo(vault, stamp: str) -> list[str]:
             log.append(f"removed: {f['root']}:{f['rel']}")
     for d in man.get("dirs", []):
         dp = Path(d)
-        if dp.is_symlink() or not any(r == dp.parent.resolve() or r in dp.parent.resolve().parents for r in (vt.resolve(), sd.resolve())):
+        if not any(r in dp.parents for r in (vt, sd)):
             continue
         try:
             dp.rmdir()      # only if empty
