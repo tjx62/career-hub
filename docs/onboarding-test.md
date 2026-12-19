@@ -4,7 +4,7 @@ A newcomer's run of the README Quickstart and [onboarding.md](onboarding.md) aga
 layout, with real output. Paths are shown as `<home>` (a temporary HOME), `<tmp>` (the empty scratch
 folder holding the clone) and `<repo>` (the repo being cloned; a friend clones the GitHub URL).
 
-- Setup: fresh clone of commit `a476504` into an empty folder, fresh venv, `pip install -r requirements.txt`
+- Setup: fresh clone of commit `d76125c` into an empty folder, fresh venv, `pip install -r requirements.txt`
   (Python 3.14 on Linux/WSL), temporary `HOME`, `CAREER_STATE_DIR=<home>/.career-state`, no global git
   config (so git has no identity, as on a brand-new machine). Nothing of the maintainer's leaked in.
 - Every command is fictional-data only; no network was used after `pip install`.
@@ -123,10 +123,10 @@ vault-mirror: fresh
 [exit 0]
 
 $ python career.py backup --init
-backup: git has no author identity, so no backup commit can be made; fix: git -C "<home>/Career" init -q && git -C "<home>/Career" config user.name "Your Name" && git -C "<home>/Career" config user.email "you@example.com"   # repo-local; then re-run the same command
+backup: git has no author identity, so no backup commit can be made; fix: git -C "<home>/Career" init -q; git -C "<home>/Career" config user.name "Your Name"; git -C "<home>/Career" config user.email "you@example.com"   # repo-local, use your own name and email; then re-run the same command
 [exit 1]
 
-$ git -C "$CAREER_VAULT" init -q && git -C "$CAREER_VAULT" config user.name "Example Friend" && git -C "$CAREER_VAULT" config user.email "friend@example.com"
+$ git -C "$CAREER_VAULT" init -q; git -C "$CAREER_VAULT" config user.name "Example Friend"; git -C "$CAREER_VAULT" config user.email "friend@example.com"
 [exit 0]
 
 $ python career.py backup --init
