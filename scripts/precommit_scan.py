@@ -35,8 +35,8 @@ def resolve_deny_path() -> Path:
     for n in names:
         if n and (WIN_USERS / n / rel).exists():
             return WIN_USERS / n / rel
-    found = sorted(WIN_USERS.glob(f"*/{rel.as_posix()}"))
-    return found[0] if len(found) == 1 else default
+    # Never guess among other profiles: an unmatched user fails closed (set CAREER_DENY).
+    return default
 
 
 DENY_PATH = resolve_deny_path()

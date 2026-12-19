@@ -23,11 +23,11 @@ HOOK = f"""#!/bin/sh
 root=$(git rev-parse --show-toplevel) || exit 1
 scan="$root/scripts/precommit_scan.py"
 for py in python3 python; do
-  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys" >/dev/null 2>&1; then
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys; sys.exit(sys.version_info < (3, 8))" >/dev/null 2>&1; then
     exec "$py" "$scan" "$@"
   fi
 done
-if command -v py >/dev/null 2>&1 && py -3 -c "import sys" >/dev/null 2>&1; then
+if command -v py >/dev/null 2>&1 && py -3 -c "import sys; sys.exit(sys.version_info < (3, 8))" >/dev/null 2>&1; then
   exec py -3 "$scan" "$@"
 fi
 echo "pre-commit: no working Python found (tried python3, python, py -3); commit denied." >&2
