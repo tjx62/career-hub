@@ -25,10 +25,10 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from engine import jobnote, paths, schema
+from engine import jobnote, paths, report, schema
 from engine.settings import Settings, SettingsError, parse_settings
 from engine.tracker import STATUS_ENUM
 
@@ -81,6 +81,11 @@ def clean_next_cell(cell: str) -> str:
 
 def now_local() -> str:
     return datetime.now(timezone.utc).astimezone().replace(microsecond=0).isoformat()
+
+
+def today_local() -> date:
+    """The report's clock (patched in tests so windows are deterministic)."""
+    return date.today()
 
 
 def footnote(jobs_hash: str) -> str:
@@ -270,6 +275,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
               ""]
     queue = [r for r in (captured + pending)
              if ctx.settings.tier(r.company) not in ("avoid", "never")][:15]
+    lines += report.render_card(ctx.rows, today_local()).split("\n")
     lines += ["## Application queue (settings tier → posted comp max — apply from the top)",
               "| ID | Company | Role | Comp | Tier | Status | Next |",
               "|---|---|---|---|---|---|---|"]
@@ -507,11 +513,14 @@ def targets(ctx: SyncContext, note_names: set[str]) -> dict[str, str]:
         "Career Dashboard.md": render_dashboard(ctx, note_names),
         JOBS_BASE: render_jobs_base(),
         "Ingest Log.md": render_ingest_log(ctx),
+        **report.render_reports(ctx.rows, today_local()),
     }
 
 
-def sync(context: SyncContext, write: bool = False, log: list[str] | None = None) -> int:
-    """Render + optionally write. Returns number of skipped (hand-edited) files."""
+def sync(context: SyncContext, write: bool = False, log: list[str] | None = None,
+         only: tuple[str, ...] | None = None) -> int:
+    """Render + optionally write. Returns number of skipped (hand-edited) files.
+    `only`: restrict to targets whose path starts with one of these prefixes."""
     log = [] if log is None else log
     vault = context.vault
     companies = vault / "Companies"
@@ -520,6 +529,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
     ledger = Ledger(context.state_dir / ".vault-sync.json", context.vault)
     skipped = 0
     for rel, rendered in targets(context, note_names).items():
+        if only is not None and not rel.startswith(only):
+            continue
         f = vault / rel
         current = hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
         prior = ledger.prior_hash(rel)

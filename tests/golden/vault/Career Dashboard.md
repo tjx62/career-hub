@@ -9,6 +9,35 @@
 | Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |
 | Alerts | see [[Find Jobs]] — alert setup and dedupe policy |
 
+## Pipeline
+*As of 2026-12-18. Flow per job: Found → Applied → Interview → Offer, exiting to its outcome or In flight. Windows count jobs by the date they were found.*
+
+> [!abstract]+ Last 30 days · 9 found, 1 applied
+> | Response rate | Interview rate | Offer rate | In flight |
+> |---|---|---|---|
+> | **0%** | **0%** | **0%** | **1** |
+> | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
+> 
+> ![[pipeline-30d.svg]]
+> 
+> *Young cohort: recent applications have not had time to resolve, so response and interview rates look high now and settle.*
+
+> [!abstract]- Last 90 days · 10 found, 2 applied
+> | Response rate | Interview rate | Offer rate | In flight |
+> |---|---|---|---|
+> | **50%** | **0%** | **0%** | **1** |
+> | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
+> 
+> ![[pipeline-90d.svg]]
+
+> [!abstract]- All time · 10 found, 2 applied
+> | Response rate | Interview rate | Offer rate | In flight |
+> |---|---|---|---|
+> | **50%** | **0%** | **0%** | **1** |
+> | *any reply, incl. rejection* | *of applied* | *of applied* | *still active* |
+> 
+> ![[pipeline-all.svg]]
+
 ## Application queue (settings tier → posted comp max — apply from the top)
 | ID | Company | Role | Comp | Tier | Status | Next |
 |---|---|---|---|---|---|---|
