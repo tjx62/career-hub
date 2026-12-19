@@ -1,0 +1,210 @@
+"""CH-16: fixes from the switch-over rehearsal (P1 estimated dates, P2 full undo, P4 init, P7 hints)."""
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+import career  # noqa: E402
+from engine import backup, jobnote, report, vault_sync as vs  # noqa: E402
+from tests.test_migrate import MigrateCase, run  # noqa: E402
+
+LEGACY_COMPANY = ("---\ntitle: Example Cloud Co\n---\n# Example Cloud Co\n\n## Application record\n\n"
+                  "| Date | Role (ID) | Variant | Status | Outcome |\n|---|---|---|---|---|\n"
+                  "| — | old row | | | — |\n\n## Notes\n\nmy own text\n")
+
+
+def cli(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = career.main(list(argv))
+    return rc, out.getvalue(), err.getvalue()
+
+
+def snap(root: Path):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+class P1EstimatedDates(MigrateCase):
+    def setUp(self):
+        super().setUp()
+        rc, _, _ = run(*self.args, "--write")
+        self.assertEqual(rc, 0)
+
+    def test_notes_are_marked_and_valid(self):
+        idx = jobnote.build_index(self.vault / "Jobs")
+        self.assertEqual(idx.errors + idx.problems, [])
+        est = [n for n in idx.notes if n.fields.get("found_estimated") is True]
+        self.assertTrue(est)
+        self.assertEqual(len(est), sum("found_estimated: true" in p.read_text()
+                                       for p in (self.vault / "Jobs").glob("J-*.md")))
+
+    def test_review_note_groups_every_estimate_by_day(self):
+        text = (self.vault / "Review - Backfill.md").read_text()
+        self.assertIn("## Estimated found dates", text)
+        idx = jobnote.build_index(self.vault / "Jobs")
+        by_day = {}
+        for n in idx.notes:
+            if n.fields.get("found_estimated") is True:
+                by_day.setdefault(n.fields["found"], []).append(n.id)
+        for day, ids in by_day.items():
+            line = next(l for l in text.splitlines() if f"**{day}**" in l)
+            self.assertIn(f"({len(ids)} job", line)
+            for i in ids:
+                self.assertIn(f"|{i}]]", line)
+
+    def test_dry_run_lists_days(self):
+        shutil.rmtree(self.vault)
+        shutil.rmtree(self.state)
+        _, out, _ = run(*self.args)
+        self.assertIn("estimated found dates, by day", out)
+
+    def test_report_leaves_estimates_out_of_dated_windows(self):
+        mk = lambda i, est: vs.Job(id=f"J-00{i}", company="C", role="R", status="matrix", reached="found",
+                                   found="2026-12-10", found_estimated=est)
+        rows = [mk(1, False), mk(2, True), mk(3, True)]
+        today = date(2026, 12, 19)
+        self.assertEqual([r.id for r in report.select(rows, today, 30)], ["J-001"])
+        self.assertEqual(len(report.select(rows, today, None)), 3)
+        card = report.render_card(rows, today)
+        self.assertIn("2 jobs with an estimated found date are left out of this window", card)
+        self.assertEqual(card.count("left out of this window"), 2)      # 30d and 90d, not All time
+        self.assertNotIn("left out", report.render_card([mk(1, False)], today))
+
+
+class P2FullUndo(MigrateCase):
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(REPO / "templates" / "vault", self.vault)
+        (self.vault / "Companies").mkdir()
+        (self.vault / "Companies" / "Example Cloud Co.md").write_text(LEGACY_COMPANY)
+        p = mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.state)})
+        p.start()
+        self.addCleanup(p.stop)
+        self.before = snap(self.vault)
+        rc, _, _ = run(*self.args, "--write")
+        self.assertEqual(rc, 0)
+        self.stamp = next((self.vault / ".career" / "migration").iterdir()).name
+
+    def sync(self):
+        rc, out, err = cli("sync-vault", "--home", str(self.vault), "--write")
+        self.assertEqual(rc, 0, out + err)
+        return out
+
+    def test_rehearsal_migrate_sync_undo_is_byte_identical(self):
+        self.sync()
+        self.assertTrue((self.vault / "Career Dashboard.md").exists())
+        self.assertNotEqual((self.vault / "Companies" / "Example Cloud Co.md").read_text(), LEGACY_COMPANY)
+        self.sync()      # a second sync of its own output must not lose the original
+        rc, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("complete", out)
+        self.assertEqual(snap(self.vault), self.before)
+        self.assertEqual(snap(self.state) if self.state.exists() else {}, {})
+        self.assertFalse((self.vault / ".career" / "migration").exists())
+        self.assertFalse((self.vault / "Reports").exists())
+
+    def test_edited_generated_file_and_unproven_files_are_kept(self):
+        self.sync()
+        dash = self.vault / "Career Dashboard.md"
+        dash.write_text(dash.read_text() + "\nmy dashboard note\n")
+        mine = self.vault / "Reports" / "mine.svg"
+        mine.write_text("<svg/>")
+        rc, out, _ = run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertEqual(rc, 0)
+        self.assertIn("KEPT (edited since sync-vault): vault:Career Dashboard.md", out)
+        self.assertTrue(dash.exists() and mine.exists())
+        self.assertFalse((self.vault / "Ingest Log.md").exists())
+        self.assertTrue((self.vault / ".career" / "migration" / self.stamp / "manifest.json").exists())
+
+    def test_without_a_ledger_nothing_generated_is_removed(self):
+        self.sync()
+        (self.state / ".vault-sync.json").unlink()
+        run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertTrue((self.vault / "Career Dashboard.md").exists())
+
+    def test_skeleton_file_sync_did_not_create_is_left(self):
+        base = self.vault / "Jobs" / "Jobs.base"
+        self.assertTrue(base.exists())
+        self.sync()
+        run("--to", str(self.vault), "--undo", self.stamp)
+        self.assertTrue(base.exists())
+        self.assertEqual(snap(self.vault), self.before)
+
+
+class P4BackupInit(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.vault = Path(td.name) / "Career"
+        shutil.copytree(REPO / "examples" / "vault", self.vault)
+        self.noid = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                     "GIT_AUTHOR_NAME": "", "GIT_COMMITTER_NAME": "",
+                     "GIT_AUTHOR_EMAIL": "x@example.com", "GIT_COMMITTER_EMAIL": "x@example.com",
+                     "CAREER_STATE_DIR": str(Path(td.name) / "state")}
+
+    def test_no_identity_fails_before_touching_anything(self):
+        with mock.patch.dict(os.environ, self.noid):
+            rc, out, err = cli("backup", "--init", "--home", str(self.vault))
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertIn("config user.name", err)
+        self.assertIn("config user.email", err)
+        self.assertFalse((self.vault / ".git").exists())
+        self.assertFalse((self.vault / ".gitignore").exists())
+
+    def test_rerun_after_fixing_identity_and_again(self):
+        with mock.patch.dict(os.environ, self.noid):
+            self.assertEqual(cli("backup", "--init", "--home", str(self.vault))[0], 1)
+            backup._git(self.vault, "init", "-q")      # as the one-line fix says
+            backup._git(self.vault, "config", "user.name", "T")
+            backup._git(self.vault, "config", "user.email", "t@example.com")
+            backup._git(self.vault, "config", "commit.gpgsign", "false")
+        with mock.patch.dict(os.environ, {**self.noid, "GIT_AUTHOR_NAME": "", "GIT_COMMITTER_NAME": ""}):
+            for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+                os.environ.pop(k)
+            rc, out, err = cli("backup", "--init", "--no-push", "--home", str(self.vault))
+            self.assertEqual(rc, 0, err)
+            rc, out, _ = cli("backup", "--init", "--no-push", "--home", str(self.vault))     # safe to re-run
+            self.assertEqual(rc, 0)
+            self.assertIn("already a git repo", out)
+            self.assertIn("nothing to commit", out)
+
+    def test_plain_backup_checks_identity_before_staging(self):
+        with mock.patch.dict(os.environ, self.noid):
+            backup._git(self.vault, "init", "-q")
+            shutil.copyfile(backup.TEMPLATE_GITIGNORE, self.vault / ".gitignore")
+            rc, _, err = cli("backup", "--no-push", "--home", str(self.vault))
+            self.assertEqual(rc, 1)
+            self.assertIn("config user.name", err)
+            self.assertEqual(backup._git(self.vault, "diff", "--cached", "--name-only").stdout.strip(), "")
+
+
+class P7NextSteps(MigrateCase):
+    def test_migrate_write_ends_with_next_step_and_check_says_how_to_clear_stale(self):
+        shutil.copytree(REPO / "templates" / "vault", self.vault)
+        with mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.state)}):
+            rc, out, _ = run(*self.args, "--write")
+            tail = out.split("written (undo")[-1]
+            self.assertIn("sync-vault --write", tail)
+            self.assertIn("check", tail)
+            rc, out, _ = cli("check", "--home", str(self.vault))
+            self.assertIn("not generated yet (run sync-vault --write", out)
+            cli("sync-vault", "--home", str(self.vault), "--write")
+            note = next((self.vault / "Jobs").glob("J-001*"))
+            note.write_text(note.read_text() + "\nedit\n")
+            rc, out, _ = cli("check", "--home", str(self.vault))
+            self.assertEqual(rc, 3)
+            self.assertIn("STALE (run sync-vault --write, then check)", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

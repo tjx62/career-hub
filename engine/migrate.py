@@ -10,11 +10,13 @@
 * comp floor, exclude keywords, offers and ingest/agent state go to the local
   *state dir*, never into the vault;
 * a backfill review list (``Review - Backfill.md``) lists rows whose outcome /
-  reached / found date a person must confirm;
+  reached / found date a person must confirm, and every ESTIMATED found date grouped by
+  day (each such note also carries ``found_estimated: true``);
 * idempotent: a note records the sha256 of its source row (``migrated_from``);
   re-runs skip matches and *report* (never overwrite) anything that differs;
 * reversible: ``.career/migration/<ts>/manifest.json`` lists every file created
-  with its hash; ``--undo`` removes only files still matching;
+  with its hash; ``--undo`` removes only files still matching. It also reverses a later
+  ``sync-vault --write`` (see ``undo``): only what the sync ledger proves the engine wrote;
 * the workspace is only ever read. Anything unrecognised is listed, never dropped.
 
 Standard library only.
@@ -93,6 +95,7 @@ class Plan:
     no_url: list[str] = field(default_factory=list)
     review: list[tuple[str, str]] = field(default_factory=list)     # (id, why)
     found_estimated: int = 0
+    estimated: list[tuple[str, str]] = field(default_factory=list)  # (id, estimated found date)
     note_conflicts: list[str] = field(default_factory=list)         # row changed / note edited / id clash
     skipped: list[str] = field(default_factory=list)                # rows NOT converted (blocks --write)
     tracker_warnings: list[str] = field(default_factory=list)       # duplicate url / same role ...
@@ -485,6 +488,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             plan.no_url.append(row.id)
         if est:
             plan.found_estimated += 1
+            plan.estimated.append((row.id, fields["found"]))
         if why:
             plan.review.append((row.id, why))
         have = existing.get(row.id)
@@ -655,7 +659,7 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
             a.data = json.dumps({**cur, **want}, indent=2).encode() + b"\n"
             a.sha, a.state, a.prev = sha(a.data), "replace", prev
     plan.actions.append(a)
-    if plan.review:
+    if plan.review or plan.estimated:
         rv = Action("review", "vault", REVIEW_NAME, data=render_review(plan, rep.rows).encode("utf-8"))
         _classify(rv)
         if (vt / REVIEW_NAME).exists():
@@ -666,20 +670,41 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
 def render_review(plan: Plan, rows: list[Row]) -> str:
     by_id = {r.id: r for r in rows}
+
+    def link(jid: str) -> tuple[str, str]:
+        r = by_id.get(jid)
+        co, ro = (vault_sync.redact(r.company), vault_sync.redact(r.role)) if r else ("", "")
+        # Obsidian resolves links by file name, not by `aliases`: link the real (redacted) stem
+        stem = jobnote.note_filename(jid, co, ro)[:-3] if r else jid
+        return f"[[{stem}|{jid}]]", (f"{co} - {ro}" if r else "")
+
     lines = [
         "# Career Backfill Review", "",
         "Written by `career migrate`. These jobs need a judgement call the tracker could not give:",
         "fill the `outcome` (not-selected, ghosted, withdrew, accepted, declined; blank while the job is",
         "still active), confirm `reached`, and check the `found` date. Edit the job notes, tick the box here.", "",
     ]
-    for jid, why in plan.review:
-        r = by_id.get(jid)
-        co, ro = (vault_sync.redact(r.company), vault_sync.redact(r.role)) if r else ("", "")
-        label = f"{co} - {ro}" if r else ""
-        # Obsidian resolves links by file name, not by `aliases`: link the real (redacted) stem
-        stem = jobnote.note_filename(jid, co, ro)[:-3] if r else jid
-        lines.append(f"- [ ] [[{stem}|{jid}]] {label}: {why}")
-    return "\n".join(lines) + "\n"
+    if plan.estimated:
+        by_day: dict[str, list[str]] = {}
+        for jid, day in plan.estimated:
+            by_day.setdefault(day, []).append(jid)
+        lines += [f"## Estimated found dates ({len(plan.estimated)} jobs on {len(by_day)} day(s))", "",
+                  "The tracker did not record when these were found, so `found` was taken from the tracker's git",
+                  "history or its file date. Each of these notes has `found_estimated: true`. If a whole day is",
+                  "right, delete that line from its notes; if not, set the real `found` date and delete the line.",
+                  "The Pipeline report leaves estimated jobs out of its 30/90-day windows until then.", ""]
+        for day in sorted(by_day):
+            ids = by_day[day]
+            lines.append(f"- [ ] **{day}** ({len(ids)} job{'s' if len(ids) != 1 else ''}): "
+                         + ", ".join(link(j)[0] for j in ids))
+        lines.append("")
+    if plan.review:
+        if plan.estimated:
+            lines += ["## Other review items", ""]
+        for jid, why in plan.review:
+            ln, label = link(jid)
+            lines.append(f"- [ ] {ln} {label}: {why}")
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 # ---------------------------------------------------------------- report
@@ -706,7 +731,13 @@ def format_plan(plan: Plan, write: bool) -> str:
         L.append(f"{label}: create {c(k)}, same {c(k, 'same')}, differs (kept) {c(k, 'differs')}")
     for rel in plan.replacing:
         L.append(f"  will update {rel} (the id counter; the previous content is kept in the manifest for --undo)")
-    L.append(f"backfill review rows: {len(plan.review)}" + (f" ({REVIEW_NAME})" if plan.review else ""))
+    if plan.estimated:
+        days: dict[str, int] = {}
+        for _, d in plan.estimated:
+            days[d] = days.get(d, 0) + 1
+        L.append(f"estimated found dates, by day ({REVIEW_NAME} lists them to confirm a day at once):")
+        L += [f"  {d}: {n} job(s)" for d, n in sorted(days.items())]
+    L.append(f"backfill review rows: {len(plan.review)}" + (f" ({REVIEW_NAME})" if plan.review or plan.estimated else ""))
     for jid, why in plan.review:
         L.append(f"  {jid}: {why}")
     if plan.note_conflicts:
@@ -790,6 +821,7 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
         return None
     assert_no_links(plan.workspace, plan.vault, plan.state_dir)     # again right before the first write
     base = plan.vault / MIG_DIR
+    pre_dirs = _new_dirs(plan.vault, base / "x")     # .career/ and .career/migration/ if we are the ones making them
     base.mkdir(parents=True, exist_ok=True)
     if stamp is None:
         t = datetime.now(timezone.utc)
@@ -806,7 +838,7 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
         except FileExistsError:
             raise MigrateError(f"migration {stamp} already exists") from None
     mdir = base / stamp
-    created, dirs = [], []
+    created, dirs = [], list(pre_dirs)
     man = {"schema": 2, "created": stamp, "workspace": str(plan.workspace),
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
 
@@ -898,16 +930,123 @@ def undo(vault, stamp: str) -> list[str]:
                 else:
                     p.unlink()
                     log.append(f"removed: {f['root']}:{f['rel']}")
-    for d in man.get("dirs", []):
-        dp = Path(d)
+    kept += _undo_sync(vt, sd, log)
+    # the manifest has done its job: remove it (and its timestamp folder) unless something was
+    # kept, in which case it stays so `--undo` can be run again once you have dealt with that file
+    if kept == 0:
+        try:
+            mfile.unlink()
+            log.append(f"removed: vault:{MIG_DIR.as_posix()}/{stamp}/manifest.json")
+        except OSError:
+            pass
+        for d in (mfile.parent, mfile.parent.parent):
+            try:
+                d.rmdir()      # only if empty
+            except OSError:
+                break
+    dirs = sorted({Path(d) for d in man.get("dirs", [])}, key=lambda q: len(q.parts), reverse=True)
+    for dp in dirs:
         if not any(r in dp.parents for r in (vt, sd)):
             continue
         try:
             dp.rmdir()      # only if empty
         except OSError:
             pass
-    man["undone"] = True
-    man["kept_edited"] = kept
-    _atomic_json(mfile, man)
-    log.append(f"undo {stamp}: {kept} edited file(s) kept")
+    if kept:
+        man["kept_edited"] = kept
+        _atomic_json(mfile, man)
+        log.append(f"undo {stamp}: {kept} edited file(s) kept; the manifest stays so --undo can be re-run")
+    else:
+        log.append(f"undo {stamp}: complete")
     return log
+
+
+def _rmdirs_up(start: Path, stop: Path) -> None:
+    """Remove now-empty folders from `start` up to (never including) `stop`."""
+    p = start
+    while p != stop and stop in p.parents:
+        try:
+            p.rmdir()
+        except OSError:
+            return
+        p = p.parent
+
+
+def _undo_sync(vt: Path, sd: Path, log: list[str]) -> int:
+    """Reverse what a later ``sync-vault --write`` did, using ONLY the sync ledger as proof:
+
+    * generated files (dashboard, Jobs.base, Ingest Log mirror, Reports/*.svg): removed when the
+      ledger says sync created them and they still hash to what it wrote; an edited one is KEPT;
+      one that existed before sync (e.g. the vault skeleton's Jobs.base) is left alone;
+    * Companies notes' managed blocks: the note as it was before sync is restored, when the note
+      still hashes to what sync wrote (else KEPT);
+    * the ledger itself (state dir ``.vault-sync.json``): this vault's section is dropped, and the
+      file deleted when no other vault is in it.
+    A ledger entry never proves a file we cannot hash-match, so nothing else is touched.
+    Left behind on purpose: git history of the vault (backup commits), and the removed
+    ``Job Pipeline.md`` (retired by sync; it is in git history)."""
+    lp = sd / ".vault-sync.json"
+    if not lp.is_file():
+        return 0
+    try:
+        led = vault_sync.Ledger(lp, vt)
+    except (OSError, ValueError, AttributeError):
+        log.append(f"left alone: state:.vault-sync.json (unreadable, cannot prove what sync wrote)")
+        return 0
+    sec, kept = led.section, 0
+
+    def safe(rel: str) -> bool:
+        return not (".." in Path(rel).parts or Path(rel).is_absolute())
+
+    created, emptied = sec.get("created", {}), []
+    for rel in sorted(sec.get("files", {})):
+        digest, p = sec["files"][rel], vt / rel
+        if not safe(rel):
+            continue
+        if not p.is_file():
+            led.forget(rel)
+            continue
+        if not created.get(rel):
+            log.append(f"left (sync-vault did not create it): vault:{rel}")
+            led.forget(rel)
+            continue
+        with jobnote._process_lock(p):
+            data = p.read_bytes() if p.exists() else None
+            if data is None:
+                led.forget(rel)
+            elif sha(data) != digest:
+                log.append(f"KEPT (edited since sync-vault): vault:{rel}")
+                kept += 1
+            else:
+                p.unlink()
+                led.forget(rel)
+                log.append(f"removed: vault:{rel}")
+                emptied.append(p.parent)
+    for d in sorted(set(emptied), key=lambda q: len(q.parts), reverse=True):
+        _rmdirs_up(d, vt)      # folders sync made, now empty (the file lock may leave a lock file: not ours to keep)
+    comps = sec.get("companies", {})
+    for rel in sorted(comps):
+        e, p = comps[rel], vt / rel
+        if not safe(rel) or not p.is_file():
+            comps.pop(rel)
+            continue
+        with jobnote._process_lock(p):
+            data = p.read_bytes()
+            if sha(data) != e.get("after"):
+                log.append(f"KEPT (edited since sync-vault): vault:{rel}")
+                kept += 1
+            else:
+                jobnote.atomic_write(p, base64.b64decode(e["prev_b64"]), expect=data)
+                comps.pop(rel)
+                log.append(f"restored (managed block as before sync-vault): vault:{rel}")
+    if not sec.get("files") and not comps:
+        led.data["vaults"].pop(led.vault_key, None)
+    if not led.data["vaults"]:
+        try:
+            lp.unlink()
+            log.append("removed: state:.vault-sync.json")
+        except OSError:
+            pass
+    else:
+        led.save()
+    return kept

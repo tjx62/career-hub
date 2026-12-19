@@ -262,17 +262,20 @@ def cmd_check(args) -> int:
             print(f"[warning] duplicate postings (same company, role and url): {', '.join(ids)}")
         # generated notes are stamped with a hash of Jobs/ + Career Settings.md; an edit makes them stale
         if not (vault / "Career Dashboard.md").exists():
-            print("vault-mirror: not generated yet (run sync-vault)")
+            print("vault-mirror: not generated yet (run sync-vault --write, then check)")
         else:
             stale = vs.staleness(vault, vs.jobs_hash(vault / "Jobs", vault / "Career Settings.md"))
-            print(f"vault-mirror: {'STALE (run sync-vault)' if stale else 'fresh'}")
+            print(f"vault-mirror: {'STALE (run sync-vault --write, then check)' if stale else 'fresh'}")
+            if stale:
+                print("  STALE only means the generated notes are older than your job notes or Career Settings.md "
+                      "(always so right after `migrate --write`); `sync-vault --write` regenerates them. Exit 3.")
         led = vs.Ledger(home.state_dir / ".vault-sync.json", vault)
         for rel, digest in sorted(led.section.get("files", {}).items()):
             f = vault / rel
             if f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != digest:
                 print(f"SKIP {rel}: hand-edited since last sync (sync-vault will not overwrite it)")
             elif not f.exists() and rel not in vs.RETIRED:
-                print(f"MISSING {rel}: generated earlier, now absent (run sync-vault)")
+                print(f"MISSING {rel}: generated earlier, now absent (run sync-vault --write)")
                 stale = True
     else:
         print("vault-mirror: no Jobs/ folder yet (add a job, or run migrate)")
@@ -319,6 +322,10 @@ def cmd_report(args) -> int:
         k = report.kpis(report.select(ctx.rows, today, days))
         cells = "  ".join(f"{label}: {value}" for label, value, _ in report.kpi_cells(k))
         print(f"{title} ({k.found} found, {k.applied} applied)  {cells}")
+    n_est = report.estimated_count(ctx.rows)
+    if n_est:
+        print(f"note: {n_est} job(s) with an estimated found date are left out of the 30/90-day windows "
+              "(confirm them via Review - Backfill.md)")
     log = []
     skipped = vs.sync(ctx, write=args.write, log=log, only=(report.REPORT_DIR + "/",))
     for line in log:
@@ -440,6 +447,8 @@ def cmd_migrate(args) -> int:
         stamp = migrate_mod.apply_plan(plan)
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
         if stamp:
+            print(f"\nnext: career.py sync-vault --write --vault {args.to}   (generates the dashboard, then `check` says fresh)\n"
+                  f"      career.py check --vault {args.to}   (reports STALE, exit 3, until sync-vault has run: that is expected)")
             if sd.resolve() != paths.default_state_dir().resolve():
                 print(f"note: export CAREER_STATE_DIR={sd} for every later command (this is not the default state dir)")
             if not (Path(args.to) / "Career Settings.md").is_file():
