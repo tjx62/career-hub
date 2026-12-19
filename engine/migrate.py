@@ -251,9 +251,20 @@ def build_note(row: Row, ref: date, first_seen: date | None, today: str, tracker
 
 # ---------------------------------------------------------------- planning
 
-def _walk(root: Path):
+def _walk(root: Path, skipped: list[str] | None = None):
+    """Regular files under root. Symlinks are never followed (they could point at local-only
+    data such as the comp floor); they are reported instead."""
+    if root.is_symlink():
+        if skipped is not None:
+            skipped.append(f"{root.name} (symlink, not followed)")
+        return
     for p in sorted(root.rglob("*")):
-        if p.is_file() and not (set(p.relative_to(root).parts[:-1]) & SKIP_DIRS):
+        if set(p.relative_to(root).parts[:-1]) & SKIP_DIRS:
+            continue
+        if p.is_symlink():
+            if skipped is not None:
+                skipped.append(f"{p.relative_to(root.parent).as_posix()} (symlink, not followed)")
+        elif p.is_file():
             yield p
 
 
@@ -358,6 +369,9 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     def add_file(kind, root, rel, src: Path):
         known.add(src)
+        if src.is_symlink():
+            plan.unrecognised.append(f"{src.relative_to(ws).as_posix()} (symlink, not followed)")
+            return
         a = Action(kind, root, rel, src=src)
         _classify(a)
         twin = next((x for x in plan.actions if x.root == root and x.rel == rel), None)
@@ -372,14 +386,14 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
 
     res = ws / "resume"
     if res.is_dir():
-        for p in _walk(res):
+        for p in _walk(res, plan.unrecognised):
             if p.suffix.lower() in SKIP_SUFFIX:
                 plan.unrecognised.append(p.relative_to(ws).as_posix() + " (legacy script, not copied)")
                 continue
             add_file("resume", "vault", "Resume/" + p.relative_to(res).as_posix(), p)
     out = ws / "out"
     if out.is_dir():
-        for p in _walk(out):
+        for p in _walk(out, plan.unrecognised):
             add_file("resume", "vault", "Resume/out/" + p.relative_to(out).as_posix(), p)
     jobs_ws = ws / "jobs"
     canary = jobs_ws / "canary-phrases.txt"
@@ -392,10 +406,10 @@ def make_plan(workspace, vault, state_dir, today: str | None = None) -> Plan:
         add_file("state", "state", "ingest-log.md", il)
     for t in STATE_TREES:
         if (jobs_ws / t).is_dir():
-            for p in _walk(jobs_ws / t):
+            for p in _walk(jobs_ws / t, plan.unrecognised):
                 add_file("state", "state", f"{t}/{p.relative_to(jobs_ws / t).as_posix()}", p)
     if (ws / "offers").is_dir():
-        for p in _walk(ws / "offers"):
+        for p in _walk(ws / "offers", plan.unrecognised):
             add_file("state", "state", "offers/" + p.relative_to(ws / "offers").as_posix(), p)
     vs_ledger = jobs_ws / ".vault-sync.json"
     if vs_ledger.exists():
@@ -564,7 +578,7 @@ def apply_plan(plan: Plan, stamp: str | None = None) -> str | None:
         raise MigrateError(f"migration {stamp} already exists")
     _check_dest(plan, Action("manifest", "vault", (MIG_DIR / stamp / "manifest.json").as_posix()))
     created, dirs = [], []
-    man = {"schema": 1, "created": stamp, "workspace_name": plan.workspace.name,
+    man = {"schema": 1, "created": stamp, "workspace": str(plan.workspace),
            "vault": str(plan.vault), "state_dir": str(plan.state_dir), "files": created, "dirs": dirs}
 
     def flush():
@@ -604,6 +618,12 @@ def undo(vault, stamp: str) -> list[str]:
     if man.get("undone"):
         return [f"migration {stamp} was already undone"]
     sd = Path(man["state_dir"])
+    if sd.resolve() != sd or Path(man["vault"]).resolve() != vt.resolve():
+        raise MigrateError("the state dir or vault was redirected (symlink) since the migration; nothing undone")
+    ws_real = Path(man["workspace"]).resolve() if man.get("workspace") else None
+    for r in (vt.resolve(), sd):
+        if ws_real and (r == ws_real or ws_real in r.parents or r in ws_real.parents):
+            raise MigrateError("the vault or state dir now overlaps the workspace; nothing undone")
     # validate every path first (symlinks must not lead out of the vault/state dir): all-or-nothing
     for f in man["files"]:
         if f["root"] not in ("vault", "state"):

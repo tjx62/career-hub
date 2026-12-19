@@ -244,6 +244,27 @@ class TestMoreGuards(MigrateCase):
         self.assertEqual((self.vault / "Resume/out/r.pdf").read_bytes(), b"%PDF")
 
 
+class TestMoreSymlinks(MigrateCase):
+    def test_symlinked_sources_not_followed(self):
+        (self.ws / "resume" / "leak.md").symlink_to(self.ws / "career.toml")
+        (self.ws / "offers" / "o.md").symlink_to(self.ws / "career.toml")
+        rc, out, err = run(*self.args, "--write")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("leak.md (symlink, not followed)", out)
+        self.assertFalse((self.vault / "Resume" / "leak.md").exists())
+        self.assertFalse((self.state / "offers" / "o.md").exists())
+
+    def test_undo_refuses_redirected_state_dir(self):
+        run(*self.args, "--write")
+        stamp = [p.name for p in (self.vault / ".career" / "migration").iterdir()][0]
+        shutil.rmtree(self.state)
+        self.state.symlink_to(self.ws / "jobs")
+        before = self.snapshot()
+        rc, _, err = run("--to", str(self.vault), "--undo", stamp)
+        self.assertEqual(rc, 2)
+        self.assertEqual(before, self.snapshot())
+
+
 class TestGitDates(unittest.TestCase):
     def test_first_seen_from_history(self):
         import subprocess
