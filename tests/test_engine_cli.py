@@ -15,8 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from engine import compose as compose_mod  # noqa: E402
-from engine import tracker_ops  # noqa: E402
-from engine.settings import Settings, parse_settings_text  # noqa: E402
+
 
 EXAMPLE = REPO / "examples" / "workspace"
 GOLDEN_CLOUD = REPO / "tests" / "golden" / "alex-cloud.md"
@@ -101,77 +100,88 @@ class CliTests(unittest.TestCase):
                          GOLDEN_CLOUD.read_bytes())
         self.assertIn("pypdf round-trip", r.stdout)
 
+    def _vault(self, settings_text=None):
+        v = Path(tempfile.mkdtemp(dir=self._tmp.name)) / "vault"
+        v.mkdir()
+        (v / "Career Settings.md").write_text(
+            settings_text or "```yaml\ndream_companies: []\nnever_work_for: []\ntier_overrides: {}\n```",
+            encoding="utf-8")
+        return v
+
+    def _add(self, vault, company="New Rocket Works", url="https://gh.example.com/newrocket/sec-1",
+             comp="$150-190K", *extra):
+        return self.cli("add", "--company", company, "--role", "Security Engineer",
+                        "--comp", comp, "--lane", "security", "--url", url,
+                        "--vault", str(vault), "--no-sync", *extra, ws=self.ws)
+
     def test_add_allocates_next_id_and_dedupe_rejects(self):
-        # tracker fixture already carries ids up to J-024
-        r = self.cli("add", "--company", "New Rocket Works", "--role", "Security Engineer",
-                     "--comp", "$150-190K", "--lane", "security",
-                     "--url", "https://gh.example.com/newrocket/sec-1",
-                     "--workspace", str(self.ws), "--no-sync")
+        v = self._vault()
+        r = self._add(v)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("added J-025", r.stdout)
-        # same company/role/url again -> dedupe rejection (nonzero, fold instruction)
-        r2 = self.cli("add", "--company", "New Rocket Works", "--role", "Security Engineer",
-                      "--comp", "$150-190K", "--lane", "security",
-                      "--url", "https://gh.example.com/newrocket/sec-1",
-                      "--workspace", str(self.ws), "--no-sync")
+        self.assertIn("added J-001", r.stdout)
+        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        self.assertIn("status: matrix", note)
+        self.assertIn("reached: found", note)
+        r_b = self._add(v, "Other Co", "https://gh.example.com/other/1")
+        self.assertIn("added J-002", r_b.stdout)
+        r2 = self._add(v)  # same company/role/url again -> dedupe rejection
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("dedupe", r2.stderr + r2.stdout)
+        self.assertEqual(len(list((v / "Jobs").glob("J-*.md"))), 2)
 
     def test_add_warns_below_floor(self):
-        r = self.cli("add", "--company", "Thin Margin Co", "--role", "Security Engineer",
-                     "--comp", "$99K", "--lane", "security",
-                     "--url", "https://gh.example.com/thinmargin/sec-2",
-                     "--workspace", str(self.ws), "--no-sync")
+        r = self._add(self._vault(), "Thin Margin Co", "https://gh.example.com/thinmargin/sec-2", "$99K")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("below the configured floor", r.stdout)
 
     def test_add_blocks_never_work_for(self):
-        s = parse_settings_text(SETTINGS_NEVER)
-        with tempfile.TemporaryDirectory() as td:
-            ws = Path(td) / "ws"
-            ws.mkdir()
-            (ws / "jobs").mkdir()
-            (ws / "jobs" / "tracker.md").write_text(
-                (EXAMPLE / "jobs" / "tracker.md").read_text(encoding="utf-8"),
-                encoding="utf-8", newline="\n")
-            with self.assertRaises(tracker_ops.OpsError) as ctx:
-                tracker_ops.add_row(ws, "Broken Table Co", "Security Engineer", "$150K",
-                                    "security", "https://gh.example.com/broken/sec-9",
-                                    settings=s, force=False)
-            self.assertIn("never_work_for", str(ctx.exception))
-            # --force goes through, with the row present
-            new_id, _ = tracker_ops.add_row(ws, "Broken Table Co", "Security Engineer",
-                                            "$150K", "security",
-                                            "https://gh.example.com/broken/sec-9",
-                                            settings=s, force=True)
-            self.assertEqual(new_id, "J-025")
+        v = self._vault(SETTINGS_NEVER)
+        url = "https://gh.example.com/broken/sec-9"
+        r = self._add(v, "Broken Table Co", url)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("never_work_for", r.stderr)
+        r2 = self._add(v, "Broken Table Co", url, "$150-190K", "--force")  # --force goes through
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("added J-001", r2.stdout)
+
+    def test_add_requires_a_vault(self):
+        r = self.cli("add", "--company", "X", "--role", "Y", "--comp", "$1K", "--lane", "a",
+                     "--url", "https://x.example.com/1", ws=self.ws)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("vault dir unknown", r.stderr)
 
     def test_status_validates_enum_and_stamps_date(self):
-        r = self.cli("status", "J-022", "user-decide", "--workspace", str(self.ws))
+        v = self._vault()
+        self._add(v)
+        r = self.cli("status", "J-001", "user-decide", "--vault", str(v), ws=self.ws)
         self.assertNotEqual(r.returncode, 0)  # argparse choices reject it
-        txt = (self.ws / "jobs" / "tracker.md").read_text(encoding="utf-8")
-        self.assertLess(txt.count("| screen |"), 1)  # no rows in screen yet
-        r2 = self.cli("status", "J-022", "applied", "--workspace", str(self.ws), "--no-sync")
+        r2 = self.cli("status", "J-001", "applied", "--vault", str(v), "--no-sync", ws=self.ws)
         self.assertEqual(r2.returncode, 0, r2.stderr)
-        self.assertIn("matrix -> applied", r2.stdout)
-        txt = (self.ws / "jobs" / "tracker.md").read_text(encoding="utf-8")
-        row = next(l for l in txt.splitlines() if l.startswith("| J-022 "))
-        self.assertIn("| applied |", row)
+        self.assertIn("J-001: matrix -> applied", r2.stdout)
+        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        self.assertIn("status: applied", note)
+        self.assertIn("reached: applied", note)
+        self.assertRegex(note, r"applied: \d{4}-\d{2}-\d{2}")
 
-    def test_add_refuses_on_malformed_tracker(self):
-        with tempfile.TemporaryDirectory() as td:
-            ws = Path(td) / "ws"
-            ws.mkdir()
-            (ws / "jobs").mkdir()
-            lines = (EXAMPLE / "jobs" / "tracker.md").read_text(encoding="utf-8").splitlines()
-            # strand a row INSIDE the table: blank line + a row, right after the J-004 row
-            idx = next(i for i, l in enumerate(lines) if l.startswith("| J-004 "))
-            lines[idx + 1:idx + 1] = ["", "| J-900 | Ghost Co | Role | $1K | security | matrix | x | — | y |"]
-            (ws / "jobs" / "tracker.md").write_text("\n".join(lines) + "\n",
-                                                    encoding="utf-8", newline="\n")
-            with self.assertRaises(tracker_ops.OpsError):
-                tracker_ops.add_row(ws, "Anyone", "Any", "$100K", "security", "https://x.example.com/a")
+    def test_status_unknown_id_fails(self):
+        v = self._vault()
+        r = self.cli("status", "J-999", "applied", "--vault", str(v), ws=self.ws)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("J-999 not found", r.stderr)
 
+    def test_outcome_command_closes_and_validates(self):
+        v = self._vault()
+        self._add(v)
+        self.cli("status", "J-001", "interview", "--vault", str(v), ws=self.ws)
+        bad = self.cli("outcome", "J-001", "bogus", "--vault", str(v), ws=self.ws)
+        self.assertNotEqual(bad.returncode, 0)
+        r = self.cli("outcome", "J-001", "ghosted", "--vault", str(v), ws=self.ws)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("status interview -> closed", r.stdout)
+        note = next((v / "Jobs").glob("J-001 *.md")).read_text(encoding="utf-8")
+        self.assertIn("outcome: ghosted", note)
+        self.assertIn("status: closed", note)
+        self.assertIn("reached: interview", note)
 
 if __name__ == "__main__":
     unittest.main()

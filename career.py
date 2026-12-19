@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · check · sync-vault.
-`add` and `status` auto-run the vault sync when `vault_dir` is set (--no-sync to skip).
+Commands: init · compose · verify · add · status · outcome · check · sync-vault.
+`add`, `status` and `outcome` read/write one note per job under <vault>/Jobs/ (vault required).
+`--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
 for a vault (.career/ folder) or an old-style workspace (career.toml). --workspace and
 $CAREER_HOME still work but are deprecated. Machine-local state lives in the state dir
@@ -19,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import paths  # noqa: E402
+from engine import schema as schema_mod  # noqa: E402
 from engine import tracker as tracker_mod  # noqa: E402
 from engine import tracker_ops  # noqa: E402
 from engine import vault_sync as vs  # noqa: E402
@@ -42,8 +44,9 @@ def load_config(home) -> dict:
     return paths.as_home(home).load_config()
 
 
-def resolve_vault(args, cfg: dict, required: bool = True) -> Path | None:
-    v = getattr(args, "vault", None) or cfg.get("vault_dir")
+def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | None:
+    v = (getattr(args, "vault", None) or (home.vault_dir if home else None)
+         or cfg.get("vault_dir"))
     if not v:
         if required:
             raise SystemExit("vault dir unknown: pass --vault or set vault_dir in career.toml")
@@ -54,26 +57,6 @@ def resolve_vault(args, cfg: dict, required: bool = True) -> Path | None:
             raise SystemExit(f"vault dir does not exist: {p}")
         return None
     return p
-
-
-def tracker_ws(home: paths.Home) -> Path:
-    """Tracker-based commands (add/status/sync-vault) still need the old workspace until
-    the job-note port (P2/P5) lands; fail clearly on a vault-layout home."""
-    if home.is_vault:
-        raise SystemExit("this command still runs on an old-style workspace (jobs/tracker.md); "
-                         "the vault-native version arrives with the job-note port")
-    return home.root
-
-
-def maybe_sync(ws: Path, vault: Path | None) -> None:
-    if vault is None:
-        return
-    ctx = vs.load_context(ws, vault)
-    log = []
-    vs.sync(ctx, write=True, log=log)
-    vs.sync_companies(ctx, write=True, log=log)
-    for line in log:
-        print(f"sync: {line}")
 
 
 def cmd_init(args) -> int:
@@ -130,38 +113,58 @@ def cmd_verify(args) -> int:
     return 0 if ok else 1
 
 
+def _locks_dir(home, vault: Path) -> Path:
+    import hashlib
+    key = hashlib.sha256(str(vault.resolve()).encode()).hexdigest()[:12]
+    return home.state_dir / "locks" / key   # machine state: stays out of the vault
+
+
 def cmd_add(args) -> int:
     home = get_home(args)
-    ws = tracker_ws(home)
     cfg = load_config(home)
-    vault = resolve_vault(args, cfg, required=False)
-    settings = parse_settings(vault / "Career Settings.md") if vault else None
+    vault = resolve_vault(args, cfg, home=home)
+    settings = parse_settings(vault / "Career Settings.md")
     floor = cfg.get("filters", {}).get("comp_floor")
-    new_id, warnings = tracker_ops.add_row(
-        ws, company=args.company, role=args.role, comp=args.comp, lane=args.lane,
-        url=args.url, status=args.status, notes=args.notes or "", next_action=args.next,
-        settings=settings,
-        comp_floor_k=(float(floor) if floor is not None else None),
-        force=args.force)
+    try:
+        new_id, warnings = tracker_ops.add_job(
+            vault, _locks_dir(home, vault), company=args.company, role=args.role, comp=args.comp,
+            lane=args.lane, url=args.url, status=args.status, notes=args.notes or "",
+            next_action=args.next, settings=settings,
+            comp_floor_k=(float(floor) if floor is not None else None), force=args.force)
+    except tracker_ops.OpsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     print(f"added {new_id} - {args.company} / {args.role}")
     for w in warnings:
         print(f"warning: {w}")
-    if vault and not args.no_sync:
-        maybe_sync(ws, vault)
-    else:
-        print("sync skipped (no vault_dir set" + (" or --no-sync" if args.no_sync and vault else "") + ")")
     return 0
 
 
 def cmd_status(args) -> int:
     home = get_home(args)
-    ws = tracker_ws(home)
-    cfg = load_config(home)
-    vault = resolve_vault(args, cfg, required=False)
-    old, new = tracker_ops.set_status(ws, args.jid, args.state)
+    vault = resolve_vault(args, load_config(home), home=home)
+    try:
+        old, new = tracker_ops.set_status(vault, args.jid, args.state)
+    except tracker_ops.OpsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     print(f"{args.jid}: {old} -> {new}")
-    if vault and not args.no_sync:
-        maybe_sync(ws, vault)
+    return 0
+
+
+def cmd_outcome(args) -> int:
+    home = get_home(args)
+    vault = resolve_vault(args, load_config(home), home=home)
+    if args.clear == (args.value is not None):
+        print("error: give an outcome value, or --clear (not both)", file=sys.stderr)
+        return 2
+    try:
+        old, new = tracker_ops.set_outcome(vault, args.jid, None if args.clear else args.value)
+    except tracker_ops.OpsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    shown = "(cleared)" if args.clear else args.value
+    print(f"{args.jid}: outcome -> {shown}" + (f" (status {old} -> {new})" if old != new else ""))
     return 0
 
 
@@ -322,7 +325,7 @@ def main(argv=None) -> int:
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.set_defaults(func=cmd_verify)
 
-    p = sub.add_parser("add", help="append a posting (allocates J-###, enforces dedupe, warns on floor/exclusions)")
+    p = sub.add_parser("add", help="create a job note (allocates J-###, enforces dedupe, warns on floor/exclusions)")
     p.add_argument("--company", required=True)
     p.add_argument("--role", required=True)
     p.add_argument("--comp", required=True, help='as posted, e.g. "$160-210K"')
@@ -335,7 +338,7 @@ def main(argv=None) -> int:
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--vault")
-    p.add_argument("--no-sync", action="store_true")
+    p.add_argument("--no-sync", action="store_true", help="accepted, does nothing")
     p.set_defaults(func=cmd_add)
 
     p = sub.add_parser("status", help="move a posting through the pipeline")
@@ -344,8 +347,18 @@ def main(argv=None) -> int:
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--vault")
-    p.add_argument("--no-sync", action="store_true")
+    p.add_argument("--no-sync", action="store_true", help="accepted, does nothing")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("outcome", help="record how a job ended (closes it); blank outcome = still active")
+    p.add_argument("jid")
+    p.add_argument("value", nargs="?", choices=schema_mod.OUTCOME_ENUM)
+    p.add_argument("--clear", action="store_true", help="blank the outcome instead")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.add_argument("--no-sync", action="store_true", help="accepted, does nothing")
+    p.set_defaults(func=cmd_outcome)
 
     p = sub.add_parser("check-jd", help="canary & injection firewall: hygiene-check a posting (dry-run default)")
     p.add_argument("url", nargs="?", help="posting URL (https, ATS allowlist)")
