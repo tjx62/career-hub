@@ -1,0 +1,95 @@
+"""Job-note schema (v1): field names, enums, and validation.
+
+One note per job, ``Jobs/J-042 <Company> - <Role>.md``, with YAML front matter
+(see engine/jobnote.py for the strict parser). Standard library only.
+"""
+from __future__ import annotations
+
+import re
+
+from engine.tracker import STATUS_ENUM  # the nine statuses, unchanged
+
+SCHEMA_VERSION = 1
+
+# furthest-stage ladder; `reached` is monotonic along it
+REACHED_ENUM = ["found", "tailored", "applied", "screen", "interview", "offer"]
+OUTCOME_ENUM = ["not-selected", "ghosted", "withdrew", "accepted", "declined"]
+SOURCE_ENUM = ["ingest", "manual", "referral"]
+JD_FLAG_ENUM = ["clean", "flagged", "unverified"]
+
+# canonical key order used when a note is created
+FIELD_ORDER = [
+    "schema", "id", "company", "role", "lane", "comp", "comp_max_k", "url",
+    "sightings", "status", "reached", "outcome", "found", "applied", "updated",
+    "closed", "next", "source", "jd_flag", "aliases", "tags",
+]
+REQUIRED = ["schema", "id", "company", "role", "status"]
+LIST_FIELDS = {"sightings", "aliases", "tags"}
+DATE_FIELDS = ["found", "applied", "updated", "closed"]
+
+TEXT_FIELDS = ["id", "company", "role", "lane", "comp", "url", "next", "status",
+               "reached", "outcome", "source", "jd_flag"]
+
+ID_RE = re.compile(r"^J-(\d{3,})$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+_ENUMS = {
+    "status": STATUS_ENUM,
+    "reached": REACHED_ENUM,
+    "outcome": OUTCOME_ENUM,
+    "source": SOURCE_ENUM,
+    "jd_flag": JD_FLAG_ENUM,
+}
+
+
+def id_number(job_id: str) -> int | None:
+    m = ID_RE.match(job_id or "")
+    return int(m.group(1)) if m else None
+
+
+def format_id(n: int) -> str:
+    return f"J-{n:03d}"  # width grows past 999 on its own
+
+
+def stage_rank(stage: str) -> int:
+    return REACHED_ENUM.index(stage) if stage in REACHED_ENUM else -1
+
+
+def bump_reached(current: str | None, status: str) -> str | None:
+    """Monotonic `reached`: the furthest stage ever seen, never lowered."""
+    cands = [s for s in (current, status) if s in REACHED_ENUM]
+    return max(cands, key=stage_rank) if cands else current
+
+
+def validate(fields: dict) -> list[str]:
+    """Return human-readable problems (empty list = valid)."""
+    out: list[str] = []
+    for k in REQUIRED:
+        if fields.get(k) in (None, ""):
+            out.append(f"missing required field {k!r}")
+    sv = fields.get("schema")
+    if sv is not None and (isinstance(sv, bool) or sv != SCHEMA_VERSION):
+        out.append(f"unsupported schema {fields.get('schema')!r} (this engine reads {SCHEMA_VERSION})")
+    for k in TEXT_FIELDS:
+        v = fields.get(k)
+        if v is not None and not isinstance(v, str):
+            out.append(f"{k} must be text, got {type(v).__name__}")
+    jid = fields.get("id")
+    if jid not in (None, "") and not ID_RE.match(str(jid)):
+        out.append(f"id {jid!r} is not J-### form")
+    for k, allowed in _ENUMS.items():
+        v = fields.get(k)
+        if v not in (None, "") and v not in allowed:
+            out.append(f"{k} {v!r} not in {allowed}")
+    for k in DATE_FIELDS:
+        v = fields.get(k)
+        if v not in (None, "") and not (isinstance(v, str) and DATE_RE.match(v)):
+            out.append(f"{k} {v!r} is not YYYY-MM-DD")
+    for k in LIST_FIELDS:
+        v = fields.get(k)
+        if v not in (None, "") and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+            out.append(f"{k} must be a list of text")
+    v = fields.get("comp_max_k")
+    if v not in (None, "") and (isinstance(v, bool) or not isinstance(v, (int, float))):
+        out.append(f"comp_max_k {v!r} is not a number")
+    return out
