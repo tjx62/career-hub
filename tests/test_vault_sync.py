@@ -125,7 +125,7 @@ class VaultSyncTests(unittest.TestCase):
     def test_company_block_wraps_and_is_replaceable(self):
         block = vs.render_company_block(self.ctx, "Example Cloud Co")
         self.assertTrue(block.startswith(vs.BEGIN))
-        self.assertIn("[[J-002]]", block)
+        self.assertIn("[[J-002 Example Cloud Co - Staff Security Engineer\\|J-002]]", block)
         note = (self.vault / "Companies" / "Example Cloud Co.md").read_text("utf-8")
         new_text, what = vs.apply_company_block(note, block)
         self.assertEqual(what, "wrapped")
@@ -135,9 +135,9 @@ class VaultSyncTests(unittest.TestCase):
 
     def test_company_block_shows_applied_date_and_outcome(self):
         block = vs.render_company_block(self.ctx, "Acme Rocket Works")
-        self.assertIn("| 2026-12-02 | Principal Infrastructure Security Engineer ([[J-003]]) "
+        self.assertIn("| 2026-12-02 | Principal Infrastructure Security Engineer ([[J-003 Acme Rocket Works - Principal Infrastructure Security Engineer\\|J-003]]) "
                       "| security | applied | — |", block)
-        self.assertIn("| 2026-11-14 | Security Engineer, Cloud ([[J-008]]) "
+        self.assertIn("| 2026-11-14 | Security Engineer, Cloud ([[J-008 Acme Rocket Works - Security Engineer, Cloud\\|J-008]]) "
                       "| security | closed | not-selected |", block)
 
     def test_company_without_rows_keeps_noneyet_row(self):
@@ -214,6 +214,22 @@ class VaultSyncTests(unittest.TestCase):
         self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0)
         vs.sync_companies(self.ctx, write=True, log=log)
         self.assertEqual(snap, {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()})
+
+    def test_wikilinks_point_at_real_job_notes(self):
+        import re
+        out = vs.render_dashboard(self.ctx, set()) + vs.render_company_block(self.ctx, "Acme Rocket Works")
+        stems = {p.stem for p in (self.vault / "Jobs").glob("J-*.md")}
+        targets = {m.split("\\|")[0] for m in re.findall(r"\[\[(J-[^\]]*)\]\]", out)}
+        self.assertTrue(targets)
+        self.assertLessEqual(targets, stems)   # aliases do not resolve links in Obsidian
+
+    def test_unknown_jobs_base_is_not_overwritten_on_first_sync(self):
+        base = self.vault / "Jobs" / "Jobs.base"
+        base.write_text(base.read_text("utf-8") + "# tuned before first sync\n", encoding="utf-8")
+        log = []
+        self.assertEqual(vs.sync(self.ctx, write=True, log=log), 1)
+        self.assertTrue(any(l.startswith("SKIP Jobs/Jobs.base") for l in log))
+        self.assertIn("tuned before first sync", base.read_text("utf-8"))
 
     def test_job_pipeline_retired_when_untouched(self):
         pipe = self.vault / "Job Pipeline.md"

@@ -8,10 +8,9 @@ Your home for the job hunt. Everything links from here. Your data lives in this 
 
 ## Focus
 
-*Curated by you — the agent edits this section only on your explicit request. Seeded from
-the original dashboard's strategy notes; edit freely below.*
+*Curated by you — the agent edits this section only on your explicit request. Edit freely below.*
 
-- Top targets: <your prioritized list — e.g. "Jellyfish staff sec-eng ($185–270K), Chainguard staff product sec-eng (hand-write!), Slack VulnMgmt ATL">
+- Top targets: <your prioritized list — e.g. "Example Cloud Co staff sec-eng ($205–231K), Acme Rocket Works principal infra sec-eng (hand-write!)">
 - Next actions: <e.g. "ship LinkedIn profile", "first tailored batch: <2-3 ids>", "user-decide calls: <ids>">
 - On deck: <near-miss targets worth checking first>
 

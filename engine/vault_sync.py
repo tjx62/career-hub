@@ -130,6 +130,14 @@ class Job:
     closed: str = ""
     next: str = ""
     jd_flag: str = ""
+    stem: str = ""          # note file name without .md: the wikilink target
+
+    @property
+    def link(self) -> str:
+        """Wikilink to the job note, shown as its id, for use inside a table cell (the alias
+        pipe must be escaped there). Obsidian resolves links by file name, not by `aliases`,
+        so the id alone ([[J-042]]) would dangle."""
+        return f"[[{self.stem}\\|{self.id}]]" if self.stem else self.id
 
     @property
     def urls(self) -> list[str]:
@@ -140,7 +148,7 @@ class Job:
         return schema.id_number(self.id) or 0
 
 
-def job_from_fields(f: dict) -> Job:
+def job_from_fields(f: dict, stem: str = "") -> Job:
     def t(k):
         v = f.get(k)
         return "" if v is None else str(v)
@@ -151,7 +159,8 @@ def job_from_fields(f: dict) -> Job:
                comp=t("comp"), comp_max_k=(float(mx) if mx is not None else None), url=t("url"),
                sightings=tuple(f.get("sightings") or ()), status=t("status").strip().lower(),
                reached=t("reached"), outcome=t("outcome"), found=t("found"), applied=t("applied"),
-               updated=t("updated"), closed=t("closed"), next=t("next"), jd_flag=t("jd_flag"))
+               updated=t("updated"), closed=t("closed"), next=t("next"), jd_flag=t("jd_flag"),
+               stem=stem)
 
 
 @dataclass
@@ -195,7 +204,7 @@ def load_context(home, vault: Path | None = None) -> SyncContext:
         f"duplicate id {k}: {', '.join(p.name for p in v)}" for k, v in idx.duplicate_ids.items()]
     if bad:
         raise ValueError("Jobs/ has errors; refusing to sync:\n  " + "\n  ".join(bad))
-    rows = sorted((job_from_fields(n.fields) for n in idx.notes), key=lambda j: (j.number, j.id))
+    rows = sorted((job_from_fields(n.fields, n.path.stem) for n in idx.notes), key=lambda j: (j.number, j.id))
     settings = parse_settings(vault / "Career Settings.md")  # fail-closed (D6)
     return SyncContext(home=home, vault=vault, settings=settings,
                        jobs_hash=jobs_hash(jd), rows=rows)
@@ -270,7 +279,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
             status = f"{status} · user-decide"
         next_cell = esc(clean_next_cell(r.next))
         comp = esc(r.comp) or "TBD"
-        lines.append(f"| [[{r.id}]] | {_company_link(r, note_names)} | {esc(r.role)} | {comp} | "
+        lines.append(f"| {r.link} | {_company_link(r, note_names)} | {esc(r.role)} | {comp} | "
                      f"{tag} | {esc(status)} | {next_cell} |")
     # closed jobs just ended (see the Closed view); only settings/filter exclusions are listed
     hidden = [r for r in excluded if r.status == "excluded" or ctx.settings.tier(r.company) == "never"]
@@ -394,7 +403,7 @@ def render_company_block(ctx: SyncContext, company_stem: str) -> str | None:
         for r in sorted(rows, key=lambda x: x.number):
             applied = esc(r.applied) if r.applied else "—"
             outcome = esc(r.outcome) if r.outcome else "—"
-            inner.append(f"| {applied} | {esc(r.role)} ([[{r.id}]]) | {esc(r.lane)} | "
+            inner.append(f"| {applied} | {esc(r.role)} ({r.link}) | {esc(r.lane)} | "
                          f"{esc(r.status)} | {outcome} |")
     else:
         inner.append("| *(none yet)* | | | | |")
@@ -483,6 +492,13 @@ class Ledger:
                              encoding="utf-8", newline="\n")
 
 
+USER_TUNABLE = {JOBS_BASE}
+
+
+def target_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def targets(ctx: SyncContext, note_names: set[str]) -> dict[str, str]:
     """Every generated vault file this version owns: relative path -> rendered text."""
     return {
@@ -505,6 +521,13 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
         f = vault / rel
         current = hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
         prior = ledger.prior_hash(rel)
+        if rel in USER_TUNABLE and prior is None and current is not None and current != target_hash(rendered):
+            # shipped with the vault skeleton and meant to be tuned: never overwrite a copy we
+            # did not write (first sync, or a second machine without our ledger)
+            log.append(f"SKIP {rel}: differs from the shipped view and was not written by sync "
+                       "— keep your version, or delete it to get the default back")
+            skipped += 1
+            continue
         if prior and current != prior:
             log.append(f"SKIP {rel}: hand-edited since last sync (hash differs from ledger) — "
                        "resolve by hand, then delete its ledger entry")
@@ -517,7 +540,7 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
             log.append(f"WRITE {rel}")
         else:
             state = "new" if current is None else (
-                "same" if current == hashlib.sha256(rendered.encode("utf-8")).hexdigest() else "changed")
+                "same" if current == target_hash(rendered) else "changed")
             log.append(f"DRY {rel}: {state} -> would write {len(rendered)} bytes")
     skipped += _retire(vault, ledger, write, log)
     if write:
