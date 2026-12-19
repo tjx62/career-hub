@@ -1,0 +1,7 @@
+# Non-sensitive engine settings (synced with the vault).
+# Comp floor and exclude keywords are private: they live in the local career.toml.
+[engine]
+max_pages = 2           # resume page limit for the pypdf gate
+
+[jobs]
+save_jd = false

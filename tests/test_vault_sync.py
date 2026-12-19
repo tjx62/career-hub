@@ -1,59 +1,59 @@
-"""Tests for engine.vault_sync (plan D5 / task 1.4)."""
+"""Tests for engine.vault_sync (plan D5 / P5): job notes in, generated notes out."""
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from engine import jobnote, paths  # noqa: E402
 from engine import vault_sync as vs  # noqa: E402
 from engine.settings import parse_settings_text  # noqa: E402
 
-FIXTURE_TRACKER = REPO / "examples" / "workspace" / "jobs" / "tracker.md"
+EXAMPLE_VAULT = REPO / "examples" / "vault"
+TEMPLATE_VAULT = REPO / "templates" / "vault"
+GOLDEN = REPO / "tests" / "golden" / "vault"
+FROZEN_NOW = "2026-12-18T09:00:00+00:00"
 
-SETTINGS = ("```yaml\ndream_companies:\n  - Example Cloud Co\nnever_work_for: []\n"
-            "tier_overrides:\n  Broken Table Co: hold\n```")
 
-
-def make_workspace(tmp: Path) -> tuple[Path, Path]:
-    ws = tmp / "ws"
-    (ws / "jobs").mkdir(parents=True)
-    (ws / "jobs" / "tracker.md").write_text(FIXTURE_TRACKER.read_text(encoding="utf-8"))
+def make_vault(tmp: Path) -> tuple[Path, Path]:
+    """Copy the fictional example vault; returns (vault, state_dir)."""
     vault = tmp / "vault"
-    (vault / "Companies").mkdir(parents=True)
-    (vault / "Career Settings.md").write_text(
-        "---\nlast-edited: never\n---\n# Career Settings\n\n```yaml\n" +
-        SETTINGS.removeprefix("```yaml\n").removesuffix("```") + "```", encoding="utf-8")
-    (vault / "Companies" / "Example Cloud Co.md").write_text(
-        "---\ncompany: Example Cloud Co\n---\n# Example Cloud Co\n\n## About\nFictional.\n\n"
-        "## Why me\nAdjacent depth only.\n\n"
-        "## Application record\n| Date | Role (ID) | Variant | Status | Outcome |\n|---|---|---|---|---|\n"
-        "| *(none yet)* | | | | |\n", encoding="utf-8")
-    return ws, vault
+    shutil.copytree(EXAMPLE_VAULT, vault)
+    return vault, tmp / "state"
 
 
-def ctx_for(ws: Path, vault: Path) -> vs.SyncContext:
-    # use the module-level loader but point settings at our synthetic vault
-    return vs.load_context(ws, vault)
+def load(vault: Path, state: Path) -> vs.SyncContext:
+    return vs.load_context(paths.as_home(vault, state))
 
 
 class VaultSyncTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        tmp = Path(self._tmp.name)
-        self.ws, self.vault = make_workspace(tmp)
-        self.ctx = ctx_for(self.ws, self.vault)
-
-    def tearDown(self):
-        self._tmp.cleanup()
+        self.addCleanup(self._tmp.cleanup)
+        self.vault, self.state = make_vault(Path(self._tmp.name))
+        self.ctx = load(self.vault, self.state)
+        p = mock.patch.object(vs, "now_local", return_value=FROZEN_NOW)
+        p.start()
+        self.addCleanup(p.stop)
 
     # ---- pure renderers ------------------------------------------------------
-    def test_footnote_contains_tracker_hash12(self):
-        fn = vs.footnote(self.ctx.tracker_hash)
-        self.assertIn(f"tracker sha256:{self.ctx.tracker_hash[:12]}", fn)
+    def test_footnote_contains_jobs_hash12(self):
+        fn = vs.footnote(self.ctx.jobs_hash)
+        self.assertIn(f"jobs sha256:{self.ctx.jobs_hash[:12]}", fn)
+
+    def test_jobs_hash_changes_with_any_note(self):
+        before = vs.jobs_hash(self.vault / "Jobs")
+        note = next((self.vault / "Jobs").glob("J-007 *.md"))
+        note.write_text(note.read_text("utf-8") + "\nmore prose\n", encoding="utf-8")
+        self.assertNotEqual(before, vs.jobs_hash(self.vault / "Jobs"))
 
     def test_redaction_backstop(self):
         # sample PII is composed from fragments so the committed source contains
@@ -71,6 +71,13 @@ class VaultSyncTests(unittest.TestCase):
         self.assertEqual(vs.comp_max_k("$205–231K + options"), 231.0)
         self.assertEqual(vs.comp_max_k("TBD (not posted)"), None)
 
+    def test_load_reads_every_job_note(self):
+        self.assertEqual([j.id for j in self.ctx.rows],
+                         ["J-001", "J-002", "J-003", "J-004", "J-005", "J-006", "J-007", "J-008",
+                          "J-022", "J-024"])
+        j8 = [j for j in self.ctx.rows if j.id == "J-008"][0]
+        self.assertEqual((j8.status, j8.reached, j8.outcome), ("closed", "screen", "not-selected"))
+
     def test_classify_captured_pending_excluded(self):
         captured, pending, excluded = vs.classify(self.ctx.rows, self.ctx.settings)
         ids_cap = [r.id for r in captured]
@@ -80,8 +87,16 @@ class VaultSyncTests(unittest.TestCase):
             self.assertIn(jid, ids_cap)
         # only the comp-TBD row stays pending (its tier is 'hold')
         self.assertEqual([r.id for r in pending], ["J-007"])
-        # J-004 is excluded (consulting; status excluded)
-        self.assertIn("J-004", [r.id for r in excluded])
+        # J-004 (status excluded) and J-008 (closed) leave the queue
+        self.assertEqual({"J-004", "J-008"}, {r.id for r in excluded})
+
+    def test_never_tier_is_excluded(self):
+        settings = parse_settings_text(
+            "```yaml\ndream_companies: []\nnever_work_for:\n  - Broken Table Co\n"
+            "tier_overrides: {}\n```")
+        _, pending, excluded = vs.classify(self.ctx.rows, settings)
+        self.assertNotIn("J-007", [r.id for r in pending])
+        self.assertIn("J-007", [r.id for r in excluded])
 
     def test_conflict_copy_detection(self):
         self.assertTrue(vs.is_conflict_copy(Path("Career Hub - TAYLOR-DESKTOP.md")))
@@ -89,38 +104,41 @@ class VaultSyncTests(unittest.TestCase):
         self.assertFalse(vs.is_conflict_copy(Path("Slack - Salesforce.md")))
         self.assertFalse(vs.is_conflict_copy(Path("Career Hub.md")))
 
-    def test_dream_tier_sorts_first(self):
-        caps, _, _ = vs.classify(self.ctx.rows, self.ctx.settings)
-        self.assertEqual(caps[0].company, "Example Cloud Co")
-
     def test_dashboard_renders_and_redacts(self):
         out = vs.render_dashboard(self.ctx, {"Example Cloud Co", "Acme Rocket Works"})
         self.assertIn("# Career Dashboard", out)
         self.assertIn("[[Example Cloud Co]]", out)
         self.assertIn("## Application queue", out)
+        self.assertIn("[[Jobs.base]]", out)
+        self.assertNotIn("Job Pipeline", out)
         users_path = "C:" + "/Users"
         for bad in ("@", users_path):
             self.assertNotIn(bad, out)
 
-    def test_pipeline_sections(self):
-        out = vs.render_pipeline(self.ctx, set())
-        self.assertIn("## Canonical ATS captured", out)
-        self.assertIn("## Canonical pending", out)
-        self.assertIn("## Excluded", out)
+    def test_dashboard_redacts_job_fields(self):
+        note = next((self.vault / "Jobs").glob("J-007 *.md"))
+        email = "who" + "@" + "leak.example"
+        jobnote.update_note(note, {"next": f"mail {email}"})
+        out = vs.render_dashboard(load(self.vault, self.state), set())
+        self.assertNotIn("@", out)
 
     def test_company_block_wraps_and_is_replaceable(self):
-        row = [r for r in self.ctx.rows if r.id == "J-002"][0]
-        self.assertTrue(row)  # J-002 has rows for Example Cloud Co
         block = vs.render_company_block(self.ctx, "Example Cloud Co")
         self.assertTrue(block.startswith(vs.BEGIN))
+        self.assertIn("[[J-002 Example Cloud Co - Staff Security Engineer\\|J-002]]", block)
         note = (self.vault / "Companies" / "Example Cloud Co.md").read_text("utf-8")
         new_text, what = vs.apply_company_block(note, block)
         self.assertEqual(what, "wrapped")
-        self.assertIn(vs.BEGIN, new_text)
-        # second application replaces, not doubles
         again, what2 = vs.apply_company_block(new_text, block)
         self.assertEqual(what2, "updated")
         self.assertEqual(again.count(vs.BEGIN), 1)
+
+    def test_company_block_shows_applied_date_and_outcome(self):
+        block = vs.render_company_block(self.ctx, "Acme Rocket Works")
+        self.assertIn("| 2026-12-02 | Principal Infrastructure Security Engineer ([[J-003 Acme Rocket Works - Principal Infrastructure Security Engineer\\|J-003]]) "
+                      "| security | applied | — |", block)
+        self.assertIn("| 2026-11-14 | Security Engineer, Cloud ([[J-008 Acme Rocket Works - Security Engineer, Cloud\\|J-008]]) "
+                      "| security | closed | not-selected |", block)
 
     def test_company_without_rows_keeps_noneyet_row(self):
         block = vs.render_company_block(self.ctx, "Empty Rocket Works")
@@ -132,6 +150,33 @@ class VaultSyncTests(unittest.TestCase):
         self.assertTrue(added)
         self.assertIn("owner: user", new)
 
+    def test_jobs_base_is_core_bases_and_matches_template(self):
+        base = vs.render_jobs_base()
+        self.assertIn("views:", base)
+        self.assertIn("name: Active", base)
+        self.assertEqual(base, (TEMPLATE_VAULT / "Jobs" / "Jobs.base").read_text("utf-8"))
+        self.assertEqual(base, (EXAMPLE_VAULT / "Jobs" / "Jobs.base").read_text("utf-8"))
+
+    # ---- load refusals ----------------------------------------------------------
+    def test_load_refuses_malformed_note(self):
+        note = next((self.vault / "Jobs").glob("J-001 *.md"))
+        note.write_text("no front matter here\n", encoding="utf-8")
+        with self.assertRaises(ValueError) as cm:
+            load(self.vault, self.state)
+        self.assertIn("J-001", str(cm.exception))
+
+    def test_load_refuses_duplicate_ids(self):
+        note = next((self.vault / "Jobs").glob("J-001 *.md"))
+        shutil.copy(note, note.with_name("J-001 Example Cloud Co - Senior Cloud Security Engineer - LAPTOP-AB1.md"))
+        with self.assertRaises(ValueError) as cm:
+            load(self.vault, self.state)
+        self.assertIn("duplicate id J-001", str(cm.exception))
+
+    def test_load_requires_jobs_dir(self):
+        shutil.rmtree(self.vault / "Jobs")
+        with self.assertRaises(FileNotFoundError):
+            load(self.vault, self.state)
+
     # ---- file layer ----------------------------------------------------------
     def test_dry_run_default_then_write_and_hand_edit_detection(self):
         log = []
@@ -140,22 +185,91 @@ class VaultSyncTests(unittest.TestCase):
         vs.sync(self.ctx, write=True, log=log)
         dash = self.vault / "Career Dashboard.md"
         self.assertTrue(dash.exists())
-        ledger = json.loads((self.ws / "jobs" / ".vault-sync.json").read_text("utf-8"))
-        self.assertIn(
-            "Career Dashboard.md",
-            ledger["vaults"][str(self.vault.resolve())]["files"])
-        # hand-edit the generated file outside the sync -> next dry-run must SKIP it
+        ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
+        files = ledger["vaults"][str(self.vault.resolve())]["files"]
+        self.assertIn("Career Dashboard.md", files)
+        self.assertIn("Jobs/Jobs.base", files)
+        # hand-edit the generated file outside the sync -> next sync must SKIP it
         dash.write_text("# Career Dashboard\nhand-edited\n", encoding="utf-8", newline="\n")
         log2 = []
-        vs.sync(self.ctx, write=True, log=log2)
+        skipped = vs.sync(self.ctx, write=True, log=log2)
+        self.assertEqual(skipped, 1)
         self.assertTrue(any(l.startswith("SKIP Career Dashboard.md") for l in log2))
         self.assertIn("hand-edited", dash.read_text("utf-8"))  # untouched
 
-    def test_settings_file_never_written(self):
-        before = (self.vault / "Career Settings.md").read_bytes()
+    def test_hand_edited_jobs_base_is_kept(self):
+        vs.sync(self.ctx, write=True, log=None)
+        base = self.vault / "Jobs" / "Jobs.base"
+        base.write_text(base.read_text("utf-8") + "# my own tweak\n", encoding="utf-8")
+        log = []
+        vs.sync(self.ctx, write=True, log=log)
+        self.assertTrue(any(l.startswith("SKIP Jobs/Jobs.base") for l in log))
+        self.assertIn("my own tweak", base.read_text("utf-8"))
+
+    def test_second_sync_is_idempotent(self):
         vs.sync(self.ctx, write=True, log=None)
         vs.sync_companies(self.ctx, write=True, log=None)
-        self.assertEqual(before, (self.vault / "Career Settings.md").read_bytes())
+        snap = {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()}
+        log = []
+        self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0)
+        vs.sync_companies(self.ctx, write=True, log=log)
+        self.assertEqual(snap, {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()})
+
+    def test_wikilinks_point_at_real_job_notes(self):
+        import re
+        out = vs.render_dashboard(self.ctx, set()) + vs.render_company_block(self.ctx, "Acme Rocket Works")
+        stems = {p.stem for p in (self.vault / "Jobs").glob("J-*.md")}
+        targets = {m.split("\\|")[0] for m in re.findall(r"\[\[(J-[^\]]*)\]\]", out)}
+        self.assertTrue(targets)
+        self.assertLessEqual(targets, stems)   # aliases do not resolve links in Obsidian
+
+    def test_link_to_pii_file_name_falls_back_to_plain_id(self):
+        email = "person" + "@" + "private.example"
+        j = vs.Job(id="J-999", company="Example Co", role="x", stem=f"J-999 Example Co - Contact {email}")
+        self.assertEqual(j.link, "J-999")
+
+    def test_unknown_jobs_base_is_not_overwritten_on_first_sync(self):
+        base = self.vault / "Jobs" / "Jobs.base"
+        base.write_text(base.read_text("utf-8") + "# tuned before first sync\n", encoding="utf-8")
+        log = []
+        self.assertEqual(vs.sync(self.ctx, write=True, log=log), 1)
+        self.assertTrue(any(l.startswith("SKIP Jobs/Jobs.base") for l in log))
+        self.assertIn("tuned before first sync", base.read_text("utf-8"))
+
+    def test_job_pipeline_retired_when_untouched(self):
+        pipe = self.vault / "Job Pipeline.md"
+        pipe.write_text("# Job Pipeline\nold generated table\n", encoding="utf-8")
+        ledger = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        ledger.record("Job Pipeline.md", hashlib.sha256(pipe.read_bytes()).hexdigest(), "x" * 12)
+        ledger.save()
+        log = []
+        vs.sync(self.ctx, write=False, log=log)
+        self.assertTrue(pipe.exists())
+        self.assertTrue(any(l.startswith("DRY RETIRE Job Pipeline.md") for l in log))
+        vs.sync(self.ctx, write=True, log=log)
+        self.assertFalse(pipe.exists())
+        ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
+        self.assertNotIn("Job Pipeline.md", ledger["vaults"][str(self.vault.resolve())]["files"])
+
+    def test_job_pipeline_kept_when_hand_edited_or_unknown(self):
+        pipe = self.vault / "Job Pipeline.md"
+        pipe.write_text("# Job Pipeline\nmine\n", encoding="utf-8")
+        log = []
+        skipped = vs.sync(self.ctx, write=True, log=log)
+        self.assertEqual(skipped, 1)
+        self.assertTrue(pipe.exists())
+        self.assertTrue(any(l.startswith("SKIP Job Pipeline.md") for l in log))
+
+    def test_job_pipeline_is_never_written(self):
+        vs.sync(self.ctx, write=True, log=None)
+        self.assertFalse((self.vault / "Job Pipeline.md").exists())
+
+    def test_settings_and_job_notes_never_written(self):
+        before = {p: p.read_bytes() for p in [self.vault / "Career Settings.md",
+                                              *(self.vault / "Jobs").glob("J-*.md")]}
+        vs.sync(self.ctx, write=True, log=None)
+        vs.sync_companies(self.ctx, write=True, log=None)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
 
     def test_conflict_copy_reported(self):
         (self.vault / "Career Hub - TAYLOR-DESKTOP.md").write_text("x", encoding="utf-8")
@@ -165,18 +279,106 @@ class VaultSyncTests(unittest.TestCase):
         self.assertTrue(any("CONFLICT-COPY" in l and "Career Hub - TAYLOR-DESKTOP.md" in l for l in log))
         self.assertFalse(any("Slack - Salesforce.md" in l for l in log))
 
+    def test_hyphenated_role_in_job_note_is_not_a_conflict_copy(self):
+        # "J-009 X - Full-Stack.md" matches the hostname-suffix pattern but is a job note
+        (self.vault / "Jobs" / "J-009 Example Co - Full-Stack.md").write_text("x", encoding="utf-8")
+        log = []
+        vs.sync(self.ctx, write=False, log=log)
+        self.assertFalse(any("CONFLICT-COPY" in l and "J-009" in l for l in log))
+
     def test_staleness_check(self):
+        self.assertTrue(vs.staleness(self.vault, self.ctx.jobs_hash))  # nothing generated yet
         vs.sync(self.ctx, write=True, log=None)
-        self.assertFalse(vs.staleness(self.vault, self.ctx.tracker_hash))
+        self.assertFalse(vs.staleness(self.vault, self.ctx.jobs_hash))
         self.assertTrue(vs.staleness(self.vault, "deadbeefcafe"))
+        # a status change on one job makes the dashboard stale
+        jobnote.update_note(next((self.vault / "Jobs").glob("J-001 *.md")), {"status": "tailored"})
+        self.assertTrue(vs.staleness(self.vault, vs.jobs_hash(self.vault / "Jobs")))
 
     def test_ingest_log_mirror_redacts(self):
+        self.state.mkdir(parents=True, exist_ok=True)
         sample = ("# Ingest Log\n- thread forwarded from jane" + "@" +
                   "secretcorpx.io about role abc\n")
-        (self.ws / "jobs" / "ingest-log.md").write_text(sample, encoding="utf-8",
-                                                        newline="\n")
-        out = vs.render_ingest_log(self.ctx)
+        (self.state / "ingest-log.md").write_text(sample, encoding="utf-8", newline="\n")
+        out = vs.render_ingest_log(load(self.vault, self.state))
         self.assertNotIn("@", out)
+        self.assertIn("about role abc", out)
+
+    # ---- CLI -----------------------------------------------------------------
+    def _cli(self, *args):
+        env = dict(os.environ, CAREER_STATE_DIR=str(self.state))
+        return subprocess.run([sys.executable, str(REPO / "career.py"), *args, "--home", str(self.vault)],
+                              capture_output=True, text=True, env=env)
+
+    def test_cli_sync_check_roundtrip(self):
+        r = self._cli("sync-vault")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("DRY Career Dashboard.md", r.stdout)
+        self.assertFalse((self.vault / "Career Dashboard.md").exists())
+        self.assertEqual(self._cli("check").returncode, 0)          # never generated: not stale
+        r = self._cli("sync-vault", "--write")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("jobs sha256:", (self.vault / "Career Dashboard.md").read_text("utf-8"))
+        r = self._cli("check")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("vault-mirror: fresh", r.stdout)
+        # a job moves: the mirror is provably stale (exit 3) until the next sync
+        self.assertEqual(self._cli("status", "J-001", "tailored").returncode, 0)
+        r = self._cli("check")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("STALE", r.stdout)
+        self._cli("sync-vault", "--write")
+        self.assertEqual(self._cli("check").returncode, 0)
+
+    def test_cli_sync_refuses_broken_jobs(self):
+        next((self.vault / "Jobs").glob("J-001 *.md")).write_text("junk\n", encoding="utf-8")
+        r = self._cli("sync-vault", "--write")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("refusing to sync", r.stderr)
+        self.assertFalse((self.vault / "Career Dashboard.md").exists())
+
+
+class GoldenRenderTests(unittest.TestCase):
+    """Rendered vault notes from the fictional example vault, byte for byte.
+
+    Regenerate intentionally with UPDATE_GOLDENS=1 and review the diff."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.vault, self.state = make_vault(Path(self._tmp.name))
+        p = mock.patch.object(vs, "now_local", return_value=FROZEN_NOW)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _rendered(self) -> dict[str, str]:
+        ctx = load(self.vault, self.state)
+        names = {p.stem for p in (self.vault / "Companies").glob("*.md")}
+        out = dict(vs.targets(ctx, names))
+        for note in sorted((self.vault / "Companies").glob("*.md")):
+            text, _ = vs.apply_company_block(note.read_text("utf-8"),
+                                             vs.render_company_block(ctx, note.stem))
+            out[f"Companies/{note.name}"] = text
+        return out
+
+    def test_goldens(self):
+        rendered = self._rendered()
+        if os.environ.get("UPDATE_GOLDENS"):
+            for rel, text in rendered.items():
+                dest = GOLDEN / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(text, encoding="utf-8", newline="\n")
+        for rel, text in rendered.items():
+            with self.subTest(rel):
+                self.assertEqual((GOLDEN / rel).read_text("utf-8"), text)
+        have = {p.relative_to(GOLDEN).as_posix() for p in GOLDEN.rglob("*") if p.is_file()}
+        self.assertEqual(have, set(rendered))
+
+    def test_no_pii_in_goldens(self):
+        for p in GOLDEN.rglob("*"):
+            if p.is_file():
+                t = p.read_text("utf-8")
+                self.assertEqual(vs.redact(t), t, p.name)
 
 
 if __name__ == "__main__":
