@@ -2,11 +2,11 @@
 
 Convert a composed markdown resume into a styled PDF (plus a `.tex` you can hand-edit).
 The engine needs a LaTeX compiler: `tectonic` (preferred), `pdflatex` or `xelatex` on your `PATH`, or
-point `CAREER_TECTONIC` at a tectonic binary. Without one, `--no-compile` still writes the `.tex`.
+point `CAREER_TECTONIC` at a tectonic binary. Without one, no PDF is built.
 
 ## Usage
 ```bash
-python career.py render-latex --md Resume/out/Alex_Example_Cloud_Security.md --template modern
+python career.py render-latex --md "$CAREER_VAULT/Resume/out/Alex_Example_Cloud_Security.md" --template modern
 python career.py compose cloud --template modern     # compose, then also render this template
 ```
 Output: `<vault>/Resume/latex-out/<name>__<template>.tex|.pdf` (override with `--out`). Templates are

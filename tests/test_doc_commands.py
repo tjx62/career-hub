@@ -20,7 +20,7 @@ def doc_files() -> list[Path]:
     out = [REPO / "README.md", REPO / "AGENTS.md", REPO / "CLAUDE.md"]
     out += sorted((REPO / "docs").glob("*.md"))
     for sub in ("templates", "examples"):
-        out += sorted(p for p in (REPO / sub).rglob("*.md") if "latex-templates" not in p.parts)
+        out += sorted(p for p in (REPO / sub).rglob("*.md"))
     return [p for p in out if p.is_file() and p.relative_to(REPO).as_posix() not in HISTORICAL]
 
 
