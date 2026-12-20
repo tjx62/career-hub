@@ -1,6 +1,8 @@
 """CH-21: one vault key from Windows and WSL (fictional paths only)."""
 import hashlib
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -160,6 +162,80 @@ class StateDirMerge(unittest.TestCase):
             vault, state = make_vault(Path(t))
             h = paths.as_home(vault, state)
             self.assertEqual(h.evidence_dir.parent.name, vaultkey.vault_id(vault))
+
+
+class WriteCommandsMergeState(unittest.TestCase):
+    """CH-22: every write command folds old raw-path state dirs in; read-only ones never do."""
+    ODD = "/mnt/c/Odd/Spelling"      # an old spelling, learned from the ledger's aliases
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.vault, self.state = make_vault(Path(self._tmp.name))
+        self.state.mkdir(parents=True, exist_ok=True)
+        key = vaultkey.canonical_key(self.vault)
+        (self.state / ".vault-sync.json").write_text(json.dumps(
+            {"version": 2, "vaults": {key: {"files": {}, "aliases": [self.ODD]}}}), encoding="utf-8")
+        self.old = self.state / "vaults" / hashlib.sha256(self.ODD.encode()).hexdigest()[:10]
+        (self.old / "jd-evidence").mkdir(parents=True)
+        (self.old / "jd-evidence" / "x").write_text("x", encoding="utf-8")
+        self.new = self.state / "vaults" / vaultkey.vault_id(self.vault)
+        self.env = {**os.environ, "CAREER_STATE_DIR": str(self.state)}
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, str(REPO / "career.py"), *args, "--home", str(self.vault)],
+                              capture_output=True, text=True, env=self.env)
+
+    def assertMerged(self):
+        self.assertEqual((self.new / "jd-evidence" / "x").read_text(encoding="utf-8"), "x")
+        self.assertFalse(self.old.exists())
+
+    def assertUntouched(self):
+        self.assertTrue((self.old / "jd-evidence" / "x").is_file())
+        self.assertFalse((self.new / "jd-evidence" / "x").exists())
+
+    def test_read_only_commands_leave_old_dir(self):
+        for args in (("check",), ("sync-vault",), ("report",), ("rename-unsafe",), ("backup", "--dry-run")):
+            self.cli(*args)
+            self.assertUntouched()
+
+    def test_sync_vault_write_merges(self):
+        r = self.cli("sync-vault", "--write")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertMerged()
+
+    def test_add_merges(self):
+        r = self.cli("add", "--company", "Fictional Co", "--role", "Engineer", "--comp", "150K", "--lane", "security", "--url", "https://boards.example.com/x/1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertMerged()
+
+    def test_status_and_outcome_merge(self):
+        for args in (("status", "J-001", "applied"), ("outcome", "J-001", "ghosted")):
+            self.cli(*args)
+            self.assertMerged()
+            (self.old / "jd-evidence").mkdir(parents=True)
+            (self.old / "jd-evidence" / "x").write_text("x", encoding="utf-8")
+            (self.new / "jd-evidence" / "x").unlink()
+
+    def test_report_and_rename_write_merge(self):
+        for args in (("report", "--write"), ("rename-unsafe", "--write")):
+            self.cli(*args)
+            self.assertMerged()
+            (self.old / "jd-evidence").mkdir(parents=True)
+            (self.old / "jd-evidence" / "x").write_text("x", encoding="utf-8")
+            (self.new / "jd-evidence" / "x").unlink()
+
+    def test_backup_merges_but_dry_run_does_not(self):
+        self.cli("backup", "--dry-run", "--no-push")
+        self.assertUntouched()
+        self.cli("backup", "--no-push")
+        self.assertMerged()
+
+    def test_second_run_is_a_no_op(self):
+        self.cli("sync-vault", "--write")
+        r = self.cli("sync-vault", "--write")
+        self.assertEqual(r.stderr, "")
+        self.assertMerged()
 
 
 if __name__ == "__main__":

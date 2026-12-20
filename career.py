@@ -76,6 +76,12 @@ def resolve_vault(args, cfg: dict, required: bool = True, home=None) -> Path | N
     return p
 
 
+def merge_legacy_state(home) -> None:
+    """Fold old raw-path vault state dirs into the canonical one (write commands only; idempotent)."""
+    for line in paths.as_home(home).merge_legacy_state():
+        print(line, file=sys.stderr)
+
+
 def cmd_init(args) -> int:
     import shutil
     ws = Path(args.workspace)
@@ -144,6 +150,7 @@ def _locks_dir(home, vault: Path) -> Path:
 
 def cmd_add(args) -> int:
     home = get_home(args)
+    merge_legacy_state(home)
     cfg = load_config(home)
     vault = resolve_vault(args, cfg, home=home)
     settings = parse_settings(vault / "Career Settings.md")
@@ -185,6 +192,7 @@ def cmd_add(args) -> int:
 
 def cmd_status(args) -> int:
     home = get_home(args)
+    merge_legacy_state(home)
     vault = resolve_vault(args, load_config(home), home=home)
     try:
         old, new = tracker_ops.set_status(vault, args.jid, args.state)
@@ -198,6 +206,7 @@ def cmd_status(args) -> int:
 
 def cmd_outcome(args) -> int:
     home = get_home(args)
+    merge_legacy_state(home)
     vault = resolve_vault(args, load_config(home), home=home)
     if args.clear == (args.value is not None):
         print("error: give an outcome value, or --clear (not both)", file=sys.stderr)
@@ -292,6 +301,8 @@ def cmd_check(args) -> int:
 
 def cmd_sync_vault(args) -> int:
     home = get_home(args)
+    if args.write:
+        merge_legacy_state(home)
     cfg = load_config(home)
     vault = resolve_vault(args, cfg, home=home)
     try:
@@ -314,6 +325,8 @@ def cmd_sync_vault(args) -> int:
 def cmd_report(args) -> int:
     """Pipeline KPIs + Sankey SVGs (Reports/pipeline-*.svg); dry-run unless --write."""
     home = get_home(args)
+    if args.write:
+        merge_legacy_state(home)
     vault = resolve_vault(args, load_config(home), home=home)
     try:
         ctx = vs.load_context(home, vault)
@@ -395,8 +408,7 @@ def cmd_check_jd(args) -> int:
         print("policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)")
 
     if args.write:
-        for line in ws.merge_legacy_state():
-            print(line, file=sys.stderr)
+        merge_legacy_state(ws)
         for d in (ws.evidence_dir / (args.jid or rep.sha256[:12]), ws.canary_file.parent):
             rd, repo = Path(os.path.realpath(d)), Path(os.path.realpath(REPO))
             if rd == repo or repo in rd.parents:
@@ -450,6 +462,8 @@ def cmd_migrate(args) -> int:
             print("refusing to write: fix the [ERROR] lines above first (nothing was written)", file=sys.stderr)
             return 2
         stamp = migrate_mod.apply_plan(plan)
+        # the destination only becomes a vault (has .career/) once the plan is applied
+        merge_legacy_state(paths.Home(Path(args.to), "vault", sd))
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
         if stamp:
             env = ""
@@ -472,6 +486,8 @@ def cmd_migrate(args) -> int:
 def cmd_rename_unsafe(args) -> int:
     """Rename notes whose names break on Windows/phones and fix wikilinks to them (dry-run default)."""
     home = get_home(args)
+    if args.write:
+        merge_legacy_state(home)
     vault = resolve_vault(args, load_config(home), home=home)
     plan = rename_mod.make_plan(vault)
     for line in rename_mod.format_plan(plan, vault):
@@ -495,6 +511,8 @@ def cmd_rename_unsafe(args) -> int:
 def cmd_backup(args) -> int:
     """Commit the vault's git repo and push to its private remote (never forced)."""
     home = get_home(args)
+    if not args.dry_run:
+        merge_legacy_state(home)
     vault = resolve_vault(args, load_config(home), home=home)
     write = not args.dry_run
     try:
