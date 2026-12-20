@@ -19,12 +19,15 @@ $CAREER_VAULT, deprecated $CAREER_HOME, then walk up from the CWD for a `.career
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+from engine import vaultkey
 
 DURABLE_DIR = ".career"
 CONFLICT_EXTS = (".md", ".base", ".toml", ".txt", ".json")
@@ -100,8 +103,26 @@ class Home:
         if not self.is_vault:
             return self.state_dir / "jd-evidence"
         # one state dir serves every vault on the machine: namespace per-vault state
-        vid = hashlib.sha256(str(self.root.resolve()).encode("utf-8")).hexdigest()[:10]
-        return self.state_dir / "vaults" / vid / "jd-evidence"
+        # keyed by the canonical vault key, so Windows and WSL see one dir (engine/vaultkey.py).
+        # Pure: old dirs are folded in by merge_legacy_state(), which write paths call.
+        vdir = self.state_dir / "vaults"
+        return vdir / vaultkey.vault_id(self.root) / "jd-evidence"
+
+    def merge_legacy_state(self) -> list[str]:
+        """Fold old raw-path `vaults/<hash>` dirs into the canonical one (writes; call from write paths).
+        Old spellings are learned from the ledger's raw-path keys too, so case variants are found."""
+        if not self.is_vault:
+            return []
+        extra = []
+        try:
+            led = json.loads((self.state_dir / ".vault-sync.json").read_text(encoding="utf-8"))
+            key = vaultkey.canonical_key(self.root)
+            vs_ = led.get("vaults", {})
+            extra = [k for k in vs_ if vaultkey.canonical_str(k) == key]
+            extra += list(vs_.get(key, {}).get("aliases", []))
+        except (OSError, ValueError, AttributeError):
+            pass
+        return vaultkey.merge_state_dirs(self.state_dir / "vaults", self.root, extra)
 
     @property
     def tracker_file(self) -> Path:

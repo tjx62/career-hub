@@ -14,7 +14,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from engine import jobnote, paths  # noqa: E402
+from engine import jobnote, paths, vaultkey  # noqa: E402
 from engine import vault_sync as vs  # noqa: E402
 from engine.settings import parse_settings_text  # noqa: E402
 
@@ -189,7 +189,7 @@ class VaultSyncTests(unittest.TestCase):
         dash = self.vault / "Career Dashboard.md"
         self.assertTrue(dash.exists())
         ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
-        files = ledger["vaults"][str(self.vault.resolve())]["files"]
+        files = ledger["vaults"][vaultkey.canonical_key(self.vault)]["files"]
         self.assertIn("Career Dashboard.md", files)
         self.assertIn("Jobs/Jobs.base", files)
         # hand-edit the generated file outside the sync -> next sync must SKIP it
@@ -252,7 +252,7 @@ class VaultSyncTests(unittest.TestCase):
         vs.sync(self.ctx, write=True, log=log)
         self.assertFalse(pipe.exists())
         ledger = json.loads((self.state / ".vault-sync.json").read_text("utf-8"))
-        self.assertNotIn("Job Pipeline.md", ledger["vaults"][str(self.vault.resolve())]["files"])
+        self.assertNotIn("Job Pipeline.md", ledger["vaults"][vaultkey.canonical_key(self.vault)]["files"])
 
     def test_staleness_follows_the_calendar(self):
         vs.sync(self.ctx, write=True)

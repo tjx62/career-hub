@@ -20,6 +20,9 @@
   Windows drive; run git from the same side as the vault repo so there is one set of file
   permissions and line endings.
 
+- A vault on the Windows drive can be used from Windows and from WSL interchangeably: both sides
+  map to one vault key (`C:\...` and `/mnt/c/...`), so the sync ledger and hand-edit detection are shared.
+
 ## Phone (Obsidian Git)
 
 Phones sync through the **Obsidian Git** community plugin against the same private GitHub
