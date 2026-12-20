@@ -138,7 +138,8 @@ class StateDirMerge(unittest.TestCase):
                 led = vs.Ledger(lp, vault)
                 led.save()                       # raw key now gone from the ledger
                 paths.as_home(vault, state).merge_legacy_state()
-            self.assertEqual((state / "vaults" / vaultkey.vault_id(vault) / "x.txt").read_text(), "x")
+                new = vaultkey.vault_id(vault)
+            self.assertEqual((state / "vaults" / new / "x.txt").read_text(), "x")
 
     def test_reading_evidence_dir_does_not_touch_state(self):
         with tempfile.TemporaryDirectory() as t:
