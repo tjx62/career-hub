@@ -117,7 +117,9 @@ class Home:
         try:
             led = json.loads((self.state_dir / ".vault-sync.json").read_text(encoding="utf-8"))
             key = vaultkey.canonical_key(self.root)
-            extra = [k for k in led.get("vaults", {}) if vaultkey.canonical_str(k) == key]
+            vs_ = led.get("vaults", {})
+            extra = [k for k in vs_ if vaultkey.canonical_str(k) == key]
+            extra += list(vs_.get(key, {}).get("aliases", []))
         except (OSError, ValueError, AttributeError):
             pass
         return vaultkey.merge_state_dirs(self.state_dir / "vaults", self.root, extra)

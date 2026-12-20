@@ -545,8 +545,10 @@ class Ledger:
                         if k == "files" and rel in merged["files"] and self._on_disk(vault, rel) == merged["files"][rel]:
                             continue          # the older record already matches the file on disk
                         merged[k][rel] = rec
-                else:
+                elif k != "aliases":
                     merged[k] = v
+        # remember the old raw spellings: they name old `vaults/<hash>` state dirs still to merge
+        merged["aliases"] = sorted(set(olds).union(*(s.get("aliases", []) for s in secs)))
         for k in olds:
             del vaults[k]
         vaults[self.vault_key] = merged

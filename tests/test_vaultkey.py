@@ -68,6 +68,7 @@ class LedgerMigration(unittest.TestCase):
         self.assertEqual(files["Career Dashboard.md"], cur)      # hash matching the disk wins over newer
         self.assertEqual(files["Ingest Log.md"], "b" * 64)
         self.assertEqual(led.section["last_sync"], "2026-12-18T09:00:00+00:00")
+        self.assertEqual(sorted(led.section["aliases"]), sorted([r"C:\Work\Pat\V", "/mnt/c/Work/pat/V"]))
 
     def test_file_written_by_other_side_is_not_hand_edited(self):
         ctx = load(self.vault, self.state)
@@ -121,6 +122,23 @@ class StateDirMerge(unittest.TestCase):
             self.assertNotIn(old, vaultkey.legacy_ids(WSL))
             vaultkey.merge_state_dirs(vdir, WSL, [odd])
             self.assertEqual((vdir / vaultkey.vault_id(WSL) / "x.txt").read_text(), "x")
+
+    def test_aliases_survive_ledger_save_for_evidence_merge(self):
+        with tempfile.TemporaryDirectory() as t:
+            vault, state = make_vault(Path(t))
+            key = vaultkey.canonical_key(vault)
+            odd = "/mnt/c/Odd/Spelling"
+            state.mkdir(parents=True, exist_ok=True)
+            lp = state / ".vault-sync.json"
+            lp.write_text(json.dumps({"version": 2, "vaults": {odd: {"files": {}}}}), encoding="utf-8")
+            old = hashlib.sha256(odd.encode()).hexdigest()[:10]
+            (state / "vaults" / old).mkdir(parents=True)
+            (state / "vaults" / old / "x.txt").write_text("x")
+            with mock.patch.object(vaultkey, "canonical_str", side_effect=lambda s: key if s == odd else s):
+                led = vs.Ledger(lp, vault)
+                led.save()                       # raw key now gone from the ledger
+                paths.as_home(vault, state).merge_legacy_state()
+            self.assertEqual((state / "vaults" / vaultkey.vault_id(vault) / "x.txt").read_text(), "x")
 
     def test_reading_evidence_dir_does_not_touch_state(self):
         with tempfile.TemporaryDirectory() as t:
