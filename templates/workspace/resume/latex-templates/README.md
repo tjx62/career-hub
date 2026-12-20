@@ -1,15 +1,16 @@
 # LaTeX Resume Templates — usage
 
-Convert markdown lanes to styled PDFs (plus .tex you can hand-edit). Engine: Tectonic 0.17 at `hermes/tools/tectonic/tectonic.exe` (auto-installed; first runs fetched the package bundle — subsequent compiles are seconds).
+Convert a composed markdown resume into a styled PDF (plus a `.tex` you can hand-edit).
+The engine needs a LaTeX compiler: `tectonic` (preferred), `pdflatex` or `xelatex` on your `PATH`, or
+point `CAREER_TECTONIC` at a tectonic binary. Without one, `--no-compile` still writes the `.tex`.
 
 ## Usage
 ```bash
-python resume_tex.py --list-templates
-python resume_tex.py                       # all resume-*.md lanes x all templates
-python resume_tex.py --md resume-cloud-security.md --template modern
-python resume_tex.py --md resume-cloud-security.md --template classic --no-compile   # .tex only
+python career.py render-latex --md Resume/out/Alex_Example_Cloud_Security.md --template modern
+python career.py compose cloud --template modern     # compose, then also render this template
 ```
-Output: `latex-out/<lane>__<template>.tex|.pdf`
+Output: `<vault>/Resume/latex-out/<name>__<template>.tex|.pdf` (override with `--out`). Templates are
+looked up in `<vault>/Resume/latex-templates/`, then in this folder.
 
 ## Built-in templates
 | id | look |
@@ -29,7 +30,7 @@ Output: `latex-out/<lane>__<template>.tex|.pdf`
 
 ## Creating your own
 1. Copy `classic.tex` → `latex-templates/myname.tex`
-2. Edit the preamble freely (fonts via tectonic auto-download, colors, geometry, section rules)
+2. Edit the preamble freely (fonts as your LaTeX engine supports, colors, geometry, section rules)
 3. Keep the four markers `%%NAME%% %%HEADLINE%% %%CONTACT%% %%BODY%%` and the `%%template name=<id>` first line
 4. Content is auto-escaped (`&%$#_{}~^`, unicode mapped) — never escape content yourself
-5. `python resume_tex.py --list-templates` will pick it up automatically
+5. Copy it to `<vault>/Resume/latex-templates/` and pass `--template myname`

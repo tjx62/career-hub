@@ -7,14 +7,14 @@ once as a tagged block. The composer cherry-picks blocks per job and formats the
 
 Keep it up to date (edit blocks here, then rebuild your lanes):
 
-    python career.py compose cloud        -> Resume/out/Example_Security_Resume.docx/.pdf
-    python career.py compose platform     -> Resume/out/Example_Platform_Resume.docx/.pdf
+    python career.py compose cloud        -> Resume/out/Alex_Example_Cloud_Security.docx/.pdf
+    python career.py compose platform     -> Resume/out/Alex_Example_Platform_Security.docx/.pdf
 
 Tailor for a job:
 
     1. Copy Resume/tailored/TEMPLATE.md -> Resume/tailored/J-xxx.md
     2. List the block ids you want per section (cherry-pick)
-    3. python career.py compose J-xxx   -> Resume/out/jobs/…docx/.pdf (+ .md preview)
+    3. python career.py compose J-xxx   -> Resume/out/<output: name from the pick list>.docx/.pdf (+ .md preview)
 
 ## File format
 

@@ -1,5 +1,5 @@
-# Intake questionnaire — copy into `resume/intake.md` at campaign start
-Fill from your prior resume (archive the original under `resume/input/`), chat answers with
+# Intake questionnaire — copy into `Resume/intake.md` in your vault at campaign start
+Fill from your prior resume (archive the original under `Resume/input/`), chat answers with
 your assistant, and anything you volunteer. Leave every unfilled slot as a literal
 `[NEED]` marker; edit by appending answers under the right heading.
 

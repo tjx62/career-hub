@@ -26,6 +26,7 @@ def doc_files() -> list[Path]:
 
 def doc_commands(text: str) -> list[list[str]]:
     """Token lists (after `career.py`) for each command line; prose after a comment/arrow/ellipsis is cut."""
+    text = re.sub(r"\\\n\s*", " ", text)      # join backslash-continued lines
     cmds = []
     for m in CMD.finditer(text):
         rest = re.split(r"\s+#\s|\s+->|\s+…|\.\.\.|\s+\(", m.group(1))[0].strip()
@@ -59,6 +60,10 @@ class DocCommandsExist(unittest.TestCase):
                         self.assertNotEqual(t, "--workspace", f"deprecated --workspace in {where}")
                 seen += 1
         self.assertGreater(seen, 20, "parsed suspiciously few doc commands")
+
+    def test_continuation_lines_are_validated(self):
+        got = doc_commands("python career.py add --company X \\\n    --lane y --bogus\n")
+        self.assertEqual(got, [["add", "--company", "X", "--lane", "y", "--bogus"]])
 
     def test_extractor_finds_inline_and_fenced(self):
         got = doc_commands("run `python career.py add --company X --force` then\n    python career.py sync-vault --write  # x\n")
