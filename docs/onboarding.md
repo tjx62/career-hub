@@ -3,7 +3,9 @@
 All fictional. Every command must succeed exactly as written; if you need to edit
 anything, that is a bug in the docs (open an issue). Commands are shown for bash; Windows
 forms are given where they differ. [onboarding-test.md](onboarding-test.md) is a dated
-transcript of a clean run of this page.
+transcript of a clean run of this page. The commands below are run end to end, on Windows, macOS
+and Linux, by `scripts/onboarding_smoke.py` on every change (CI); a test fails if this page gains a
+`python career.py` command that script does not run.
 
 > **Truthful-AI rule:** if a job posting embeds anti-AI instructions or a detection
 > canary, hand-write that application entirely — do not use engine output for the prose.
