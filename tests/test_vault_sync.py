@@ -132,6 +132,16 @@ class VaultSyncTests(unittest.TestCase):
         self.assertNotIn("![[Career Hub", out)
         self.assertIn("[[Career Hub]]", out)             # the Hubs list still names it
 
+    def test_focus_detection_follows_checker_fence_rules(self):
+        hub = self.vault / "Career Hub.md"
+        cases = [("   ```\n## Focus\n```\n", False), ("```\n## Focus\n", False),
+                 ("````\n```\n````\n## Focus\n", True), ("~~~\n## Focus\n~~~\n", False),
+                 ("## Focus\n", True), ("## Focus ##\n", True)]
+        for body, want in cases:
+            with self.subTest(body=body):
+                hub.write_text("---\nowner: user\n---\n" + body, encoding="utf-8")
+                self.assertEqual(vs._has_focus(self.vault), want)
+
     def test_dashboard_hubs_cover_old_hub_links(self):
         out = vs.render_dashboard(self.ctx, set())
         for link in ("Find Jobs", "Apply Workflow", "Career Reference", "Career Settings", "Ingest Log", "Jobs.base"):

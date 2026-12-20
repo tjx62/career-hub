@@ -276,8 +276,20 @@ def _has_focus(vault: Path) -> bool:
     if not note.is_file():
         return False
     text = note.read_text(encoding="utf-8", errors="replace")
-    text = re.sub(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", "", text, flags=re.M | re.S)
-    return bool(FOCUS_HEADING_RE.search(text))
+    # fenced code is skipped the way scripts/check_obsidian_links.py does: a fence closes only on the
+    # same character, at least as long; an unclosed fence runs to the end of the note
+    fence, kept = None, []
+    for line in text.splitlines():
+        m = re.match(r"^[ ]{0,3}(`{3,}|~{3,})", line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+            else:
+                kept.append(line)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                and not line.strip().strip(fence[0]):
+            fence = None
+    return bool(FOCUS_HEADING_RE.search("\n".join(kept)))
 
 
 def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
