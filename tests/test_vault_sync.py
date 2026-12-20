@@ -294,6 +294,9 @@ class VaultSyncTests(unittest.TestCase):
         self.assertNotEqual(vs.normalise_md("|:--|\n"), vs.normalise_md("|--:|\n"))
         # data cells and code are content, not formatting
         self.assertNotEqual(vs.normalise_md("| a | - |\n"), vs.normalise_md("| a | -- |\n"))
+        self.assertNotEqual(vs.normalise_md("| h | h |\n|---|---|\n| - | - |\n"),
+                            vs.normalise_md("| h | h |\n|---|---|\n| -- | - |\n"))
+        self.assertNotEqual(vs.normalise_md("| a | b |\n|---|---|\n"), vs.normalise_md("    | a | b |\n    |---|---|\n"))
         self.assertNotEqual(vs.normalise_md("```\n* x\n```\n"), vs.normalise_md("```\n+ x\n```\n"))
         self.assertNotEqual(vs.normalise_md("```\n| a |\n```\n"), vs.normalise_md("```\n|  a  |\n```\n"))
 

@@ -655,11 +655,14 @@ _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
-def _norm_table_row(line: str) -> str:
+_TABLE_ROW = re.compile(r"^ {0,3}\|")      # 4+ spaces of indent would be a code block
+
+
+def _norm_table_row(line: str, delimiter: bool) -> str:
     cells = [c.strip() for c in _CELL_SPLIT.split(line.strip())]
     inner = [c for c in cells[1:-1] if c] if len(cells) > 2 else []
-    if inner and all(_SEP_CELL.fullmatch(c) for c in inner):
-        # delimiter row only: '| ------ |' -> '|---|', alignment colons kept
+    if delimiter and inner and all(_SEP_CELL.fullmatch(c) for c in inner):
+        # the delimiter row (2nd row of a table) only: '| ------ |' -> '|---|', alignment colons kept
         cells = [(":" if c.startswith(":") else "") + "---" + (":" if c.endswith(":") else "")
                  if c else c for c in cells]
     return "|".join(cells)
@@ -672,13 +675,17 @@ def normalise_md(text: str) -> str:
     content change; a cell's text or an added line still differs. Fenced code is left as written.
     (List markers and escaped pipes are deliberately not normalised: Obsidian keeps them as
     written, and treating them as equal could hide a real edit.)"""
-    out, fenced = [], False
+    out, fenced, row_no = [], False, 0
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = line.rstrip()
         if _FENCE.match(line):
             fenced = not fenced
-        elif not fenced and line.lstrip().startswith("|"):
-            line = _norm_table_row(line)
+            row_no = 0
+        elif not fenced and _TABLE_ROW.match(line):
+            row_no += 1
+            line = _norm_table_row(line, delimiter=(row_no == 2))
+        else:
+            row_no = 0
         out.append(line)
     return "\n".join(out).strip("\n") + "\n"
 
