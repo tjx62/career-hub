@@ -242,15 +242,15 @@ class Round2(Base):
         with self.assertRaises(backup.BackupError):
             backup.run_backup(v, push=False)
 
-    @unittest.skipIf(os.name == "nt" or sys.platform == "darwin", "needs a case-sensitive FS: example vault has Jobs/, test adds jobs/")
     def test_G03_deleted_raw_tracker_in_history_blocks_backup(self):
         v = self.vault()
         backup.init_repo(v)
-        (v / "jobs").mkdir()
-        (v / "jobs" / "tracker.md").write_text("x")
+        # the example vault already has Jobs/, so this works on case-insensitive filesystems too
+        (v / "Jobs").mkdir(exist_ok=True)
+        (v / "Jobs" / "tracker.md").write_text("x")
         self.git(v, "add", "-f", "-A")
         self.git(v, "commit", "-m", "one")
-        self.git(v, "rm", "-q", "-r", "jobs")
+        self.git(v, "rm", "-q", "Jobs/tracker.md")
         self.git(v, "commit", "-m", "two")
         with self.assertRaises(backup.BackupError):
             backup.run_backup(v, push=False)
