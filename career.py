@@ -395,6 +395,8 @@ def cmd_check_jd(args) -> int:
         print("policy: flagged verdicts trigger the Truthful-AI rule (hand-write that application)")
 
     if args.write:
+        for line in ws.merge_legacy_state():
+            print(line, file=sys.stderr)
         for d in (ws.evidence_dir / (args.jid or rep.sha256[:12]), ws.canary_file.parent):
             rd, repo = Path(os.path.realpath(d)), Path(os.path.realpath(REPO))
             if rd == repo or repo in rd.parents:

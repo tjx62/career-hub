@@ -64,24 +64,24 @@ def vault_id(vault) -> str:
     return hashlib.sha256(canonical_key(vault).encode("utf-8")).hexdigest()[:10]
 
 
-def legacy_ids(vault) -> list[str]:
+def legacy_ids(vault, extra_raw=()) -> list[str]:
     """Old `vaults/<hash>` names (hash of the raw path) that mean this vault."""
     raw = resolved_str(vault)
     seen = []
-    for f in [raw] + raw_forms(raw):
+    for f in [raw] + raw_forms(raw) + [g for r in extra_raw for g in [r] + raw_forms(r)]:
         h = hashlib.sha256(f.encode("utf-8")).hexdigest()[:10]
         if h not in seen:
             seen.append(h)
     return seen
 
 
-def merge_state_dirs(vaults_dir: Path, vault) -> list[str]:
+def merge_state_dirs(vaults_dir: Path, vault, extra_raw=()) -> list[str]:
     """Fold old per-vault state dirs into the canonical one. Never deletes data: files absent
     in the target are moved, byte-identical duplicates are dropped, a differing file is kept
     beside the target (the old one moves in as `<name>.other-<id>`). Returns human-readable report lines."""
     new = vault_id(vault)
     report: list[str] = []
-    for old in legacy_ids(vault):
+    for old in legacy_ids(vault, extra_raw):
         if old == new:
             continue
         src = vaults_dir / old

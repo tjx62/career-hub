@@ -111,6 +111,30 @@ class StateDirMerge(unittest.TestCase):
             self.assertEqual(len(rep), 1)
             self.assertEqual(vaultkey.merge_state_dirs(vdir, vault), [])   # idempotent
 
+    def test_case_variant_spelling_found_via_ledger_keys(self):
+        with tempfile.TemporaryDirectory() as t:
+            vdir = Path(t)
+            odd = r"C:\Work\PAT\Vaults\Career"
+            old = hashlib.sha256(odd.encode()).hexdigest()[:10]
+            (vdir / old).mkdir()
+            (vdir / old / "x.txt").write_text("x")
+            self.assertNotIn(old, vaultkey.legacy_ids(WSL))
+            vaultkey.merge_state_dirs(vdir, WSL, [odd])
+            self.assertEqual((vdir / vaultkey.vault_id(WSL) / "x.txt").read_text(), "x")
+
+    def test_reading_evidence_dir_does_not_touch_state(self):
+        with tempfile.TemporaryDirectory() as t:
+            vault, state = make_vault(Path(t))
+            old = state / "vaults" / "aaaaaaaaaa"
+            old.mkdir(parents=True)
+            (old / "x.txt").write_text("x")
+            h = paths.as_home(vault, state)
+            with mock.patch.object(vaultkey, "legacy_ids", return_value=["aaaaaaaaaa"]):
+                h.evidence_dir
+                self.assertTrue((old / "x.txt").exists())
+                h.merge_legacy_state()
+            self.assertEqual((h.evidence_dir.parent / "x.txt").read_text(), "x")
+
     def test_evidence_dir_uses_canonical_id(self):
         with tempfile.TemporaryDirectory() as t:
             vault, state = make_vault(Path(t))
