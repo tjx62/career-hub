@@ -26,6 +26,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from engine import vaultkey
+
+_MERGED: set = set()   # (vaults dir, vault) pairs whose old state dirs were already folded in
 DURABLE_DIR = ".career"
 CONFLICT_EXTS = (".md", ".base", ".toml", ".txt", ".json")
 SKIP_DIRS = {".git", ".obsidian", ".trash"}
@@ -100,8 +103,13 @@ class Home:
         if not self.is_vault:
             return self.state_dir / "jd-evidence"
         # one state dir serves every vault on the machine: namespace per-vault state
-        vid = hashlib.sha256(str(self.root.resolve()).encode("utf-8")).hexdigest()[:10]
-        return self.state_dir / "vaults" / vid / "jd-evidence"
+        # keyed by the canonical vault key, so Windows and WSL see one dir (engine/vaultkey.py)
+        vdir = self.state_dir / "vaults"
+        if (vdir, str(self.root)) not in _MERGED:
+            _MERGED.add((vdir, str(self.root)))
+            for line in vaultkey.merge_state_dirs(vdir, self.root):
+                print(line, file=sys.stderr)
+        return vdir / vaultkey.vault_id(self.root) / "jd-evidence"
 
     @property
     def tracker_file(self) -> Path:

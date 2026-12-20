@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from engine import jobnote, paths, report, safename, schema
+from engine import jobnote, paths, report, safename, schema, vaultkey
 from engine.settings import Settings, SettingsError, parse_settings
 from engine.tracker import STATUS_ENUM, normalize
 
@@ -515,15 +515,48 @@ class Ledger:
             self.data = json.loads(path.read_text(encoding="utf-8"))
         else:
             self.data = {"version": 2, "vaults": {}, "jobs_hash": "", "last_sync": ""}
-        self.vault_key = str(vault.resolve())
+        self.vault_key = vaultkey.canonical_key(vault)
         self.path = path
         if "vaults" not in self.data:
             # legacy flat layout (v1): entries were vault-agnostic and untrustworthy
             # after a scratch run — discard rather than misattribute
             self.data = {"version": 2, "vaults": {}, "jobs_hash": "", "last_sync": ""}
         self.data.setdefault("vaults", {})
+        self._merge_legacy(vault)
         self.section = self.data["vaults"].setdefault(
             self.vault_key, {"files": {}, "jobs_hash": "", "last_sync": ""})
+
+    def _merge_legacy(self, vault: Path) -> None:
+        """Entries keyed by an old raw path (`C:\\...` or `/mnt/c/...`) that name this same vault
+        are folded into the canonical entry. Per file: the hash matching the file on disk wins,
+        else the record of the most recent sync."""
+        vaults = self.data["vaults"]
+        olds = [k for k in vaults if k != self.vault_key and vaultkey.canonical_str(k) == self.vault_key]
+        if not olds:
+            return
+        secs = ([vaults[self.vault_key]] if self.vault_key in vaults else []) + [vaults[k] for k in olds]
+        secs.sort(key=lambda s: s.get("last_sync", ""))          # oldest first, newest last
+        merged: dict = {"files": {}, "jobs_hash": "", "last_sync": ""}
+        for sec in secs:                                          # newer sections overwrite older
+            for k, v in sec.items():
+                if k in ("files", "created", "companies"):
+                    merged.setdefault(k, {})
+                    for rel, rec in v.items():
+                        if k == "files" and rel in merged["files"] and self._on_disk(vault, rel) == merged["files"][rel]:
+                            continue          # the older record already matches the file on disk
+                        merged[k][rel] = rec
+                else:
+                    merged[k] = v
+        for k in olds:
+            del vaults[k]
+        vaults[self.vault_key] = merged
+
+    @staticmethod
+    def _on_disk(vault: Path, rel: str) -> str | None:
+        try:
+            return hashlib.sha256((Path(vault) / rel).read_bytes()).hexdigest()
+        except OSError:
+            return None
 
     def prior_hash(self, rel: str) -> str | None:
         return self.section.get("files", {}).get(rel)
