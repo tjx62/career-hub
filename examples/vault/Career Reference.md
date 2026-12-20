@@ -27,8 +27,7 @@ owner: user
 | `career sync-vault` | regenerate Dashboard, Jobs.base, Ingest Log and Companies blocks (dry-run by default) |
 | `career backup` | commit the vault repo and push to your private remote (`--init` first) |
 
-*(all commands live behind `python career.py …` from the repo clone; Phase-2 note where
-a command is not yet wired.)*
+*(all commands live behind `python career.py …`, run from the repo clone with its venv active; `--home` or `$CAREER_VAULT` points them at this vault.)*
 
 ## Safety rules the engine enforces
 

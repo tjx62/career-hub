@@ -240,8 +240,28 @@ pull first; the engine never force-pushes.
 
 ## 9 · Upgrades
 
-Template changes never auto-apply: diff `templates/vault/` against your vault and port
-manually. Your data is outside this repo, so `git pull` never conflicts.
+### Upgrading an existing vault
+
+Your data is in your vault, not in this repo, so updating the engine never conflicts with it.
+From the clone, with the venv active:
+
+```bash
+git pull
+python -m pip install -r requirements.txt
+python career.py sync-vault --write
+python career.py check
+```
+
+`sync-vault --write` regenerates the generated notes (Dashboard, Ingest Log, `Jobs/Jobs.base`,
+Companies blocks) and any schema or layout changes in the new engine; `check` should then
+report no problems and `vault-mirror: fresh`.
+
+**Your guide notes are not updated for you.** `Apply Workflow.md`, `Find Jobs.md`,
+`Career Reference.md`, `Career Hub.md` and the explanation text in `Career Settings.md` are
+copied once when you create the vault and are yours from then on: the engine never rewrites
+them. After a big upgrade, compare them with `templates/vault/` and port what you want (keep
+your own `Career Settings.md` YAML block). `career check` prints an `[info]` line when one of them
+still mentions retired terms (`tracker.md`, `--workspace`, `Job Pipeline`).
 
 ### Coming from the old workspace layout?
 

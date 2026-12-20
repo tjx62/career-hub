@@ -5,9 +5,9 @@ Commands: init · compose · verify · add · status · outcome · check · rena
 `add`, `status` and `outcome` (and the read-only `next-id`) read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
-for a vault (.career/ folder) or an old-style workspace (career.toml). --workspace and
-$CAREER_HOME still work but are deprecated. Machine-local state lives in the state dir
-($CAREER_STATE_DIR, else %LOCALAPPDATA%/career-hub). Old-style workspace: vault dir from
+for a vault (.career/ folder) or a legacy workspace (career.toml). --workspace and
+$CAREER_HOME still work but are deprecated: use --home. Machine-local state lives in the state dir
+($CAREER_STATE_DIR, else %LOCALAPPDATA%/career-hub). Legacy workspace: vault dir from
 career.toml `vault_dir`, else --vault.
 """
 from __future__ import annotations
@@ -234,6 +234,24 @@ def cmd_next_id(args) -> int:
     return 0
 
 
+GUIDE_NOTES = ("Apply Workflow.md", "Find Jobs.md", "Career Reference.md", "Career Hub.md", "Career Settings.md")
+RETIRED_TERMS = ("tracker.md", "--workspace", "Job Pipeline")
+
+
+def retired_terms_in_guides(vault: Path) -> list[tuple[str, list[str]]]:
+    """Guide notes (copied once at init, never auto-updated) that still use retired vocabulary."""
+    found = []
+    for name in GUIDE_NOTES:
+        f = vault / name
+        if not f.is_file():
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        hits = [t for t in RETIRED_TERMS if t in text]
+        if hits:
+            found.append((name, hits))
+    return found
+
+
 def cmd_check(args) -> int:
     home = get_home(args)
     cfg = load_config(home)
@@ -256,6 +274,9 @@ def cmd_check(args) -> int:
     s = parse_settings(vault / "Career Settings.md")
     print(f"settings: ok (dream={len(s.dream_companies)}, never={len(s.never_work_for)}, "
           f"overrides={len(s.tier_overrides)})")
+    for name, hits in retired_terms_in_guides(vault):
+        print(f"[info] {name} still mentions retired terms ({', '.join(hits)}); guide notes are copied "
+              "once and never auto-updated: compare it with templates/vault/ (docs/onboarding.md, Upgrading)")
     broken = False
     if (vault / "Jobs").is_dir():
         idx = jobnote_mod.build_index(vault / "Jobs")
@@ -532,17 +553,12 @@ def cmd_backup(args) -> int:
     return 0 if res.ok else 1
 
 
-def main(argv=None) -> int:
-    for stream in (sys.stdout, sys.stderr):    # a redirected Windows console (cp1252) must not crash on a name
-        try:
-            stream.reconfigure(errors="replace")
-        except (AttributeError, ValueError, OSError):
-            pass
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="career.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init", help="scaffold a new workspace (example persona by default; --blank for empty templates)")
+    p = sub.add_parser("init", help="legacy: scaffold an old-style workspace folder (new users: copy examples/vault, see docs/onboarding.md)")
     p.add_argument("workspace")
     p.add_argument("--blank", action="store_true", help="scaffold blank templates instead")
     p.add_argument("--force", action="store_true")
@@ -552,14 +568,14 @@ def main(argv=None) -> int:
     p.add_argument("name", help="lane/job name: tailored/_<name>.md then <name>.md")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
-    p.add_argument("--outdir", help="override output dir (default <WS>/out)")
-    p.add_argument("--template", help="LaTeX template id under resume/latex-templates — additionally renders a styled .tex/.pdf (pypdf-gated)")
+    p.add_argument("--outdir", help="override output dir (default <vault>/Resume/out)")
+    p.add_argument("--template", help="LaTeX template id under Resume/latex-templates — additionally renders a styled .tex/.pdf (pypdf-gated)")
     p.set_defaults(func=cmd_compose)
 
     p = sub.add_parser("render-latex", help="render any markdown resume through a LaTeX template (.tex + PDF)")
     p.add_argument("--md", required=True, help="path to a composed resume markdown file")
-    p.add_argument("--template", required=True, help="template id under resume/latex-templates")
-    p.add_argument("--out", help="output dir (default <WS>/resume/latex-out)")
+    p.add_argument("--template", required=True, help="template id under Resume/latex-templates")
+    p.add_argument("--out", help="output dir (default <vault>/Resume/latex-out)")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.set_defaults(func=cmd_render_latex)
@@ -668,7 +684,16 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="show what would be committed/pushed, change nothing")
     p.add_argument("-m", "--message", help="commit message (default: 'career: backup')")
     p.set_defaults(func=cmd_backup)
+    return ap
 
+
+def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):    # a redirected Windows console (cp1252) must not crash on a name
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    ap = build_parser()
     args = ap.parse_args(argv)
     return args.func(args)
 

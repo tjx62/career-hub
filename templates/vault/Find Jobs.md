@@ -5,7 +5,7 @@ owner: user
 
 - **Pull employer ATS boards directly** (Greenhouse, Ashby, Lever, Workday, company career
   portals) + role-focused aggregators for **discovery only** (SecRoles, Welcome to the
-  Jungle, JobLeads-style listings...). Aggregators' URLs are recorded in row notes as the
+  Jungle, JobLeads-style listings...). Aggregators' URLs are recorded in the job note as the
   discovery path, never as the apply target.
 - **Canonical URL = the employer ATS link.** A posting only counts as *captured* once its
   employer URL is on file and comp is posted; otherwise it stays *pending* (ATS hunt).
@@ -16,7 +16,7 @@ owner: user
 
 - In Gmail, create filters that auto-forward `from:linkedin.com` and `from:indeed.com`
   alert emails to your ingestion inbox (wherever your assistant reads mail — the address
-  belongs in your state-dir config, never in synced notes).
+  belongs in your state-dir config, never in a vault note).
 - Manual alternative: open the posting yourself and run the `add` command below.
 
 ## Adding a posting

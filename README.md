@@ -81,7 +81,7 @@ for a vault (a folder with a hidden `.career/`). In a vault, resume files live i
 local-only state (JD evidence, ingest/sync state, comp floor in `career.toml`) in the state dir
 (`$CAREER_STATE_DIR`, else `%LOCALAPPDATA%/career-hub`, else `$XDG_STATE_HOME/career-hub`,
 else `~/.local/state/career-hub`; it must be outside the vault, and the engine refuses otherwise).
-All commands: `python career.py --help`.
+All commands: `python career.py --help`. Updating later: see *Upgrading an existing vault* in [docs/onboarding.md](docs/onboarding.md#upgrading-an-existing-vault).
 
 ### Backup
 

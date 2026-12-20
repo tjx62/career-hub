@@ -1,4 +1,4 @@
-# Pick list template — copy to tailored/J-xxx.md and fill in
+# Pick list template — copy to Resume/tailored/J-xxx.md and fill in
 
 output: Alex_Example_Role_J-xxx_Employer
 headline: h-cloud
