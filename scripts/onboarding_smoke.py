@@ -107,7 +107,8 @@ def main() -> int:
         gitcfg.write_text("")  # empty: no identity until the step that sets one
         shutil.copytree(REPO / "examples" / "vault", vault)   # doc: cp -r examples/vault "$HOME/Career"
         env = dict(os.environ)
-        for k in ("CAREER_HOME", "CAREER_WORKSPACE"):
+        # Drop anything that could redirect git or the engine to a real repo or vault.
+        for k in [k for k in env if k.startswith("GIT_")] + ["CAREER_HOME", "CAREER_WORKSPACE"]:
             env.pop(k, None)
         env.update({
             "HOME": str(home), "USERPROFILE": str(home), "LOCALAPPDATA": str(home / "AppData" / "Local"),
@@ -115,8 +116,7 @@ def main() -> int:
             "GIT_CONFIG_GLOBAL": str(gitcfg), "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0", "PYTHONIOENCODING": "utf-8",
         })
-        for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
-            env.pop(k, None)
+        env.pop("EMAIL", None)
         print(f"smoke: python {sys.version.split()[0]} on {sys.platform}; temp dir {tmp}")
 
         total = len(STEPS)

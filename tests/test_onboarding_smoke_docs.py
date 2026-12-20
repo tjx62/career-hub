@@ -1,6 +1,7 @@
 """Fails if a `python career.py ...` command in docs/onboarding.md is not run by the smoke test."""
 import importlib.util
 import re
+import shlex
 import sys
 import unittest
 from pathlib import Path
@@ -37,6 +38,12 @@ class OnboardingSmokeCoverage(unittest.TestCase):
         missing = [c for c in cmds if c not in covered and "<" not in c]
         self.assertEqual(missing, [], "docs/onboarding.md commands not covered by scripts/onboarding_smoke.py "
                                       "(add a Step with doc=<exact command>): %s" % missing)
+
+    def test_step_arguments_are_what_the_doc_says(self):
+        for s in _smoke().STEPS:
+            if s.doc:
+                self.assertEqual(shlex.split(s.doc)[:2], ["python", "career.py"], s.doc)
+                self.assertEqual(shlex.split(s.doc)[2:], s.args, "smoke step runs different args than its doc line")
 
     def test_doc_mentions_smoke_test(self):
         text = (REPO / "docs" / "onboarding.md").read_text(encoding="utf-8")
