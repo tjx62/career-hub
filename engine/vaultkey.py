@@ -51,8 +51,9 @@ def raw_forms(raw: str) -> list[str]:
 
 def resolved_str(vault) -> str:
     s = str(vault)
-    if os.name != "nt" and _WIN_DRIVE.match(s):
-        return s          # a Windows path seen from POSIX cannot be resolved here
+    foreign = _WSL_MOUNT.match(s) if os.name == "nt" else _WIN_DRIVE.match(s)
+    if foreign:
+        return s          # the other side's spelling cannot be resolved here
     return str(Path(vault).resolve())
 
 
