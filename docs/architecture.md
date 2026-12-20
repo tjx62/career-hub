@@ -49,6 +49,10 @@ Ownership classes, declared in frontmatter:
   `Career Settings.md`); the ledger (in the state dir) records every file's hash; a hand edit is
   skipped and reported (`SKIP` in `sync-vault` and `check`), never clobbered. A deleted generated
   file is simply regenerated; an existing note that is not ours is never overwritten.
+  `Jobs.base` carries no comment header (Obsidian drops YAML comments whenever it re-saves the
+  file) and is compared as parsed YAML, not bytes: re-serialising (comments, key order, quoting,
+  indentation) or Obsidian's own view state (`columnSize`, `sort`, `groupBy`, …) is not an edit;
+  an added view or changed filter is, and is kept.
 - `owner: user` — hub notes, Career Settings, Companies prose, job notes, Resume files.
   Seeded once; the engine edits only named job properties (front-matter surgery) and,
   in Companies notes, the `<!-- career-hub:begin application-record -->` managed block.
