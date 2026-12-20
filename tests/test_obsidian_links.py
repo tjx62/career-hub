@@ -61,6 +61,10 @@ class CheckerUnitTests(unittest.TestCase):
         self.assertEqual(sorted(p.split(":")[0] for p in out), ["A.md", "A.md"], out)
         self.assertIn("<near-miss targets>", out[0])
 
+    def test_not_placeholders(self):
+        v = self.vault({"A.md": "Example:\n\n    career status <id> <state>\n\nescaped \\<word> mail <person@example.com>\n"})
+        self.assertEqual(col.check_vault(v), [])
+
     def test_allowlisted_html(self):
         v = self.vault({"A.md": "line<br>break\n"})
         self.assertEqual(len(col.check_vault(v)), 1)
