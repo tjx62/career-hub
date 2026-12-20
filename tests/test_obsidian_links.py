@@ -25,7 +25,7 @@ class CheckerUnitTests(unittest.TestCase):
         return d
 
     def test_resolution_forms(self):
-        v = self.vault({"A.md": "# Top\n## Sub Part\n",
+        v = self.vault({"A.md": "# Top\n## Sub Part\npara ^blk\n",
                         "Jobs/J-1 x.md": "", "Reports/p.svg": "<svg/>",
                         "B.md": "[[A]] [[A.md]] [[A|alias]] [[A#Sub Part]] [[Jobs/J-1 x]] [[J-1 x]] "
                                 "![[p.svg]] ![[Reports/p.svg]] [[A#Top]] [[A^blk]]\n"
@@ -37,6 +37,12 @@ class CheckerUnitTests(unittest.TestCase):
                                 "[[missing]] ![[gone.svg]] [[A#No Such]]\n"})
         out = col.check_vault(v)
         self.assertEqual(len(out), 3, out)
+
+    def test_review_cases(self):
+        v = self.vault({"A.v2.md": "# Use `foo`\nPara ^blk\n",
+                        "B.md": "[[A.v2]] [[A.v2#Use foo]] [[A.v2#^blk]] [[A.v2^blk]]\n"
+                                "```\n[[x]]\n```~~~\n[[y]]\n```\n[[missing]]\n"})
+        self.assertEqual(col.check_vault(v), ["B.md: broken link [[missing]]"])
 
     def test_base_needs_views(self):
         v = self.vault({"x.base": "filters: {}\n", "y.base": "views:\n  - type: table\n", "z.base": "a: [\n"})

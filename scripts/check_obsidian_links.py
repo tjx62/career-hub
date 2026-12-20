@@ -19,15 +19,32 @@ import sys
 from pathlib import Path
 
 LINK_RE = re.compile(r"(!?)\[\[((?:[^\]\\]|\\.|\](?!\]))+?)\]\]")
-FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[`~]*[ \t]*$|^[ \t]*(`{3,}|~{3,}).*\Z",
-                      re.S | re.M)
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.S)
 HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", re.M)
 SANKEYS = ("pipeline-30d.svg", "pipeline-90d.svg", "pipeline-all.svg")
 
 
+OPEN_FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
+
+
+def strip_fences(text: str) -> str:
+    """Drop fenced code: a fence closes only on the same character, at least as long."""
+    out, fence = [], None
+    for line in text.splitlines():
+        m = OPEN_FENCE_RE.match(line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+            else:
+                out.append(line)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                and not line.strip().strip(fence[0]):
+            fence = None
+    return "\n".join(out)
+
+
 def strip_code(text: str) -> str:
-    return CODE_SPAN_RE.sub("", FENCE_RE.sub("", text))
+    return CODE_SPAN_RE.sub("", strip_fences(text))
 
 
 def parse_target(raw: str) -> tuple[str, str]:
@@ -51,9 +68,7 @@ def collect_files(vault: Path) -> list[str]:
 def resolve(target: str, files: list[str]) -> str | None:
     """Obsidian resolution: exact path, path without .md, or a name (a path suffix) anywhere."""
     target = target.strip().strip("/")
-    cands = [target] if Path(target).suffix and not target.lower().endswith(".md") else [target + ".md", target]
-    if target.lower().endswith(".md"):
-        cands = [target]
+    cands = [target] if target.lower().endswith(".md") else [target + ".md", target]
     for c in cands:
         cl = c.lower()
         for f in files:
@@ -69,9 +84,13 @@ def check_vault(vault: Path) -> list[str]:
 
     def headings(rel: str) -> set[str]:
         if rel not in headings_cache:
-            body = strip_code((vault / rel).read_text(encoding="utf-8", errors="replace"))
+            body = strip_fences((vault / rel).read_text(encoding="utf-8", errors="replace"))
             headings_cache[rel] = {_norm_heading(h) for h in HEADING_RE.findall(body)}
         return headings_cache[rel]
+
+    def blocks(rel: str) -> set[str]:
+        body = strip_fences((vault / rel).read_text(encoding="utf-8", errors="replace"))
+        return set(re.findall(r"(?:^|\s)\^([A-Za-z0-9-]+)[ \t]*$", body, re.M))
 
     for rel in sorted(f for f in files if f.endswith(".md")):
         text = strip_code((vault / rel).read_text(encoding="utf-8", errors="replace"))
@@ -84,10 +103,16 @@ def check_vault(vault: Path) -> list[str]:
                 if hit is None:
                     problems.append(f"{rel}: broken {'embed' if m.group(1) else 'link'} [[{m.group(2)}]]")
                     continue
-            if frag.startswith("#") and hit.endswith(".md"):
-                want = _norm_heading(frag[1:].split("#")[-1])
-                if want and want not in headings(hit):
-                    problems.append(f"{rel}: missing heading in [[{m.group(2)}]]")
+            if hit.endswith(".md") and frag:
+                if frag.startswith("#^"):
+                    ok = frag[2:] in blocks(hit)
+                elif frag.startswith("#"):
+                    want = _norm_heading(frag[1:].split("#")[-1])
+                    ok = not want or want in headings(hit)
+                else:
+                    ok = frag[1:] in blocks(hit)
+                if not ok:
+                    problems.append(f"{rel}: missing heading/block in [[{m.group(2)}]]")
 
     for rel in sorted(f for f in files if f.endswith(".base")):
         import yaml
@@ -111,6 +136,9 @@ def main() -> int:
         print(__doc__)
         return 2
     vault = Path(sys.argv[1])
+    if not vault.is_dir():
+        print(f"not a directory: {vault}")
+        return 2
     problems = check_vault(vault)
     for p in problems:
         print("  ", p)
