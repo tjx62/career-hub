@@ -128,13 +128,14 @@ class StateDirMerge(unittest.TestCase):
             vault, state = make_vault(Path(t))
             key = vaultkey.canonical_key(vault)
             odd = "/mnt/c/Odd/Spelling"
+            real = vaultkey.canonical_str
             state.mkdir(parents=True, exist_ok=True)
             lp = state / ".vault-sync.json"
             lp.write_text(json.dumps({"version": 2, "vaults": {odd: {"files": {}}}}), encoding="utf-8")
             old = hashlib.sha256(odd.encode()).hexdigest()[:10]
             (state / "vaults" / old).mkdir(parents=True)
             (state / "vaults" / old / "x.txt").write_text("x")
-            with mock.patch.object(vaultkey, "canonical_str", side_effect=lambda s: key if s == odd else s):
+            with mock.patch.object(vaultkey, "canonical_str", side_effect=lambda s: key if s == odd else real(s)):
                 led = vs.Ledger(lp, vault)
                 led.save()                       # raw key now gone from the ledger
                 paths.as_home(vault, state).merge_legacy_state()
