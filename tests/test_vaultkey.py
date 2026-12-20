@@ -225,6 +225,12 @@ class WriteCommandsMergeState(unittest.TestCase):
             (self.old / "jd-evidence" / "x").write_text("x", encoding="utf-8")
             (self.new / "jd-evidence" / "x").unlink()
 
+    def test_backup_merges_but_dry_run_does_not(self):
+        self.cli("backup", "--dry-run", "--no-push")
+        self.assertUntouched()
+        self.cli("backup", "--no-push")
+        self.assertMerged()
+
     def test_second_run_is_a_no_op(self):
         self.cli("sync-vault", "--write")
         r = self.cli("sync-vault", "--write")

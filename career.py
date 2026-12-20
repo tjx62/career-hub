@@ -454,9 +454,6 @@ def cmd_migrate(args) -> int:
         if not (args.src and args.to):
             raise SystemExit("migrate needs --from <workspace> and --to <vault> (or --to <vault> --undo <timestamp>)")
         sd = Path(args.state_dir) if args.state_dir else paths.default_state_dir()
-        if args.write:
-            for line in paths.as_home(args.to, sd).merge_legacy_state():
-                print(line, file=sys.stderr)
         plan = migrate_mod.make_plan(args.src, args.to, sd)
         print(migrate_mod.format_plan(plan, args.write))
         if not args.write:
@@ -465,6 +462,8 @@ def cmd_migrate(args) -> int:
             print("refusing to write: fix the [ERROR] lines above first (nothing was written)", file=sys.stderr)
             return 2
         stamp = migrate_mod.apply_plan(plan)
+        # the destination only becomes a vault (has .career/) once the plan is applied
+        merge_legacy_state(paths.Home(Path(args.to), "vault", sd))
         print(f"\nmigration {stamp}: written (undo with --undo {stamp})" if stamp else "\nnothing to do (already migrated)")
         if stamp:
             env = ""
