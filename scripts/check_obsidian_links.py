@@ -7,6 +7,9 @@ Checks, the way Obsidian resolves them:
   * every [[wikilink]] and ![[embed]] in every .md resolves to a file, by name, path or name
     without extension (".md" is implied); `|alias`, `#heading`, `^block` and a table-escaped `\\|`
     are understood, code spans and fenced code are ignored; a `#heading` must exist in a .md target;
+  * no bare `<placeholder>` outside code: Obsidian parses it as an HTML tag, so Live Preview shows
+    the rest of the block as raw markdown and Reading view drops the text. Write [placeholder] or put it
+    in backticks. Real HTML the notes intend goes in ALLOWED_HTML_TAGS. `<https://...>` autolinks are fine;
   * every *.base file parses as YAML and has `views`;
   * the dashboard's Sankey embeds (Reports/pipeline-30d/90d/all.svg) exist, when a dashboard exists.
 Needs PyYAML (in requirements.txt).
@@ -21,6 +24,10 @@ from pathlib import Path
 LINK_RE = re.compile(r"(!?)\[\[((?:[^\]\\]|\\.|\](?!\]))+?)\]\]")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.S)
 HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", re.M)
+# HTML tags notes may use on purpose (lower case); anything else in <...> is a placeholder.
+ALLOWED_HTML_TAGS: frozenset[str] = frozenset()
+TAG_RE = re.compile(r"<(/?)([A-Za-z][^<>\n]*)>")
+FRONT_MATTER_RE = re.compile(r"\A---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 SANKEYS = ("pipeline-30d.svg", "pipeline-90d.svg", "pipeline-all.svg")
 
 
@@ -45,6 +52,20 @@ def strip_fences(text: str) -> str:
 
 def strip_code(text: str) -> str:
     return CODE_SPAN_RE.sub("", strip_fences(text))
+
+
+def find_placeholders(text: str) -> list[str]:
+    """Bare <...> outside code spans/fences/front matter that Obsidian would read as an HTML tag."""
+    body = strip_code(FRONT_MATTER_RE.sub("", text, count=1))
+    out = []
+    for m in TAG_RE.finditer(body):
+        name = re.split(r"[\s/>]", m.group(2), maxsplit=1)[0].lower()
+        if re.match(r"[a-z][a-z0-9+.-]*:", m.group(2).lower()):      # <https://...> autolink
+            continue
+        if name in ALLOWED_HTML_TAGS:
+            continue
+        out.append(m.group(0))
+    return out
 
 
 def parse_target(raw: str) -> tuple[str, str]:
@@ -93,7 +114,10 @@ def check_vault(vault: Path) -> list[str]:
         return set(re.findall(r"(?:^|\s)\^([A-Za-z0-9-]+)[ \t]*$", body, re.M))
 
     for rel in sorted(f for f in files if f.endswith(".md")):
-        text = strip_code((vault / rel).read_text(encoding="utf-8", errors="replace"))
+        raw = (vault / rel).read_text(encoding="utf-8", errors="replace")
+        for ph in find_placeholders(raw):
+            problems.append(f"{rel}: bare {ph} reads as an HTML tag in Obsidian; use [..] or backticks")
+        text = strip_code(raw)
         for m in LINK_RE.finditer(text):
             name, frag = parse_target(m.group(2))
             if not name:                                  # [[#heading]]: same note

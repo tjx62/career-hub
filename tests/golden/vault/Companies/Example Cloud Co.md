@@ -2,8 +2,6 @@
 company: Example Cloud Co
 owner: user
 ---
-# Example Cloud Co
-
 ## About
 Fictional cloud vendor used by the example vault and the tests.
 

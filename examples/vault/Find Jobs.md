@@ -1,8 +1,6 @@
 ---
 owner: user
 ---
-# Find Jobs
-
 ## Sourcing policy
 
 - **Pull employer ATS boards directly** (Greenhouse, Ashby, Lever, Workday, company career
@@ -24,7 +22,7 @@ owner: user
 ## Adding a posting
 
     python career.py add --company "Employer" --role "Title" --comp '$160-210K' \
-        --lane security --url "https://boards.example.com/employer/req-1" --home "<your vault>"
+        --lane security --url "https://boards.example.com/employer/req-1" --home "/path/to/your/vault"
 
 - `add` allocates the next `J-###`, enforces the dedupe key, refuses an excluded employer
   (`--force` overrides) and warns on below-floor comp.

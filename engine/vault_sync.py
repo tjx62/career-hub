@@ -273,7 +273,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
                   "avoid": "🚫 avoid", "never": "🚫 never"}
     # link the gallery only if the note exists: a wikilink to a missing note is a dead link in Obsidian
     has_gallery = (ctx.vault / "Template Gallery.md").is_file()
-    lines = ["# Career Dashboard", footnote(ctx.jobs_hash), ""]
+    lines = [footnote(ctx.jobs_hash), ""]
     lines += ["## Campaign status",
               "| Track | State |",
               "|---|---|",
@@ -291,7 +291,8 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     eligible.sort(key=lambda r: (ctx.settings.RANK.get(ctx.settings.tier(r.company), 9),
                                  -(r.comp_max_k if r.comp_max_k is not None else -1), r.number))
     queue = eligible[:15]
-    lines += report.render_card(ctx.rows, today_local()).split("\n")
+    lines += report.render_card(ctx.rows, today_local(),
+                              review_note=(ctx.vault / "Review - Backfill.md").is_file()).split("\n")
     lines += ["## Application queue (settings tier → posted comp max — apply from the top)",
               "| ID | Company | Role | Comp | Tier | Status | Next |",
               "|---|---|---|---|---|---|---|"]
@@ -415,7 +416,7 @@ def render_ingest_log(ctx: SyncContext) -> str:
         body = src.read_text(encoding="utf-8").strip()
         body = redact(re.sub(r"^#\s*Ingest Log\s*$", "", body, count=1,
                              flags=re.M).strip())
-    return "\n".join(["# Ingest Log", footnote(ctx.jobs_hash), "",
+    return "\n".join([footnote(ctx.jobs_hash), "",
                       "*The raw digest history stays in local machine state; "
                       "this vault copy is the redacted mirror.*", "",
                       body, ""])

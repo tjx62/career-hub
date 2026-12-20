@@ -1,8 +1,6 @@
 ---
 company: Acme Rocket Works
 ---
-# Acme Rocket Works
-
 ## About
 Fictional launch-services company used by the example vault and the tests.
 

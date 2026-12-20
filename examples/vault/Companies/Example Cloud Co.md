@@ -1,8 +1,6 @@
 ---
 company: Example Cloud Co
 ---
-# Example Cloud Co
-
 ## About
 Fictional cloud vendor used by the example vault and the tests.
 

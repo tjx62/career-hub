@@ -1,8 +1,6 @@
 ---
 owner: user
 ---
-# Career Reference
-
 ## What is where (one source of truth per data type)
 
 | Data | Lives in | Notes |

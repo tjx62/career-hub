@@ -380,8 +380,10 @@ def kpi_table(k: Kpis) -> list[str]:
 AS_OF_PREFIX = "*As of "
 
 
-def render_card(rows, today: date) -> str:
+def render_card(rows, today: date, review_note: bool = False) -> str:
     """The dashboard's pipeline section: one foldable callout per window (30 days open)."""
+    # a wikilink to a missing note is a dead link in Obsidian: link only when the note exists
+    review = "[[Review - Backfill]]" if review_note else "`Review - Backfill.md`"
     lines = ["## Pipeline", f"{AS_OF_PREFIX}{today.isoformat()}. Flow per job: Found → Applied → Interview → Offer, "
              "exiting to its outcome or In flight. Windows count jobs by the date they were found.*", ""]
     for i, (key, title, days) in enumerate(WINDOWS):
@@ -394,7 +396,7 @@ def render_card(rows, today: date) -> str:
             n = estimated_count(rows)
             lines += [">", f"> *{n} job{'s' if n != 1 else ''} with an estimated found date "
                       f"{'are' if n != 1 else 'is'} left out of this window (still counted in All time); "
-                      "confirm the dates in `Review - Backfill.md`.*"]
+                      f"confirm the dates in {review}.*"]
         if days == 30 and k.applied:
             lines += [">", "> *Young cohort: recent applications are still resolving, so these rates "
                       "will keep moving.*"]

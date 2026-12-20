@@ -109,7 +109,7 @@ class VaultSyncTests(unittest.TestCase):
 
     def test_dashboard_renders_and_redacts(self):
         out = vs.render_dashboard(self.ctx, {"Example Cloud Co", "Acme Rocket Works"})
-        self.assertIn("# Career Dashboard", out)
+        self.assertNotIn("# Career Dashboard", out)      # Obsidian shows the file name as the title
         self.assertIn("[[Example Cloud Co]]", out)
         self.assertIn("## Application queue", out)
         self.assertIn("[[Jobs.base]]", out)

@@ -2,8 +2,6 @@
 company: Acme Rocket Works
 owner: user
 ---
-# Acme Rocket Works
-
 ## About
 Fictional launch-services company used by the example vault and the tests.
 

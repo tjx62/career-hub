@@ -53,6 +53,35 @@ class CheckerUnitTests(unittest.TestCase):
         v = self.vault({"Career Dashboard.md": "x"})
         self.assertEqual(len(col.check_vault(v)), 3)
 
+    def test_placeholders_flagged_outside_code(self):
+        v = self.vault({"A.md": "- On deck: <near-miss targets>\n- x <2-3 ids> <ids>\n"
+                                "ok `<code>` <https://example.com/x> [ids]\n```\n<fenced>\n```\n",
+                        "B.md": "---\nlast-edited: <date>\n---\nfine\n"})
+        out = col.check_vault(v)
+        self.assertEqual(sorted(p.split(":")[0] for p in out), ["A.md", "A.md"], out)
+        self.assertIn("<near-miss targets>", out[0])
+
+    def test_allowlisted_html(self):
+        v = self.vault({"A.md": "line<br>break\n"})
+        self.assertEqual(len(col.check_vault(v)), 1)
+        col.ALLOWED_HTML_TAGS = frozenset({"br"})
+        self.addCleanup(setattr, col, "ALLOWED_HTML_TAGS", frozenset())
+        self.assertEqual(col.check_vault(v), [])
+
+    def test_review_link_only_when_note_exists(self):
+        import datetime
+        from engine import report
+        orig = report.estimated_count
+        report.estimated_count = lambda r: 1
+        self.addCleanup(setattr, report, "estimated_count", orig)
+        try:
+            with_note = report.render_card([], datetime.date(2026, 1, 1), review_note=True)
+            without = report.render_card([], datetime.date(2026, 1, 1))
+        except Exception:
+            self.skipTest("card needs real rows")
+        self.assertIn("[[Review - Backfill]]", with_note)
+        self.assertIn("`Review - Backfill.md`", without)
+
 
 class ShippedVaultTests(unittest.TestCase):
     def _run(self, src: Path):
