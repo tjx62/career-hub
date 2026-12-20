@@ -10,7 +10,8 @@ else is built from it, never edited by hand.
   the text layer must be extractable and within the page limit (`max_pages`). A gate failure fails
   the run; shorten the pick list, do not loosen the gate.
 - **Regression gate**: `python career.py verify <lane> --golden <approved.md> [--pdf <approved.pdf>]`
-  composes into a temp dir and compares bytes. Run it after any approved edit to the block bank.
+  composes into a temp dir and compares the markdown bytes (and, with `--pdf`, the extracted PDF
+  text); `.docx` and `.pdf` bytes are not compared. Run it after any approved edit to the block bank.
   It never overwrites approved exports.
 - **Styled PDFs**: `python career.py compose <name> --template <id>` or
   `python career.py render-latex --md <file.md> --template <id>` use `Resume/latex-templates/*.tex`

@@ -50,8 +50,8 @@ For each candidate posting:
    in [references/posting-hygiene.md](references/posting-hygiene.md).
 4. **Add.** Single-quote the comp: double quotes let the shell eat `$170`.
    `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url <ATS-URL>`
-   Use `$X-YK` as posted (a full-dollar range like `$154,000-$236,000` may not parse). Re-read the
-   new `Jobs/J-###` note and fix a mangled comp property. Do not pass `--force`, `--next` or
+   Record the range as posted. Re-read the new `Jobs/J-###` note and report a mangled comp
+   property (do not silently rewrite one the user already has). Do not pass `--force`, `--next` or
    `--notes` unless the user directs it. A refusal is an answer: `dedupe: J-nnn already covers ...`
    means fold it (list it as a duplicate, do not re-add or re-scan); an excluded-employer or
    settings refusal is correct, never work around it.
@@ -64,14 +64,16 @@ For each candidate posting:
 
 ## 2. Tailor and build
 
-Only when the user asks for a resume for a posting.
+Only when the user asks for a resume for a posting. First make sure the posting has a
+`check-jd` verdict (step 1.3); an unscanned or UNVERIFIED-SCAN posting gets scanned now. Compose
+itself only blocks phrases already quarantined, it does not scan.
 
 - Pick lists live in `Resume/tailored/` (lane defaults `_<lane>.md`, per-job copies of
   `TEMPLATE.md`). They select block ids from `Resume/resume-source.md`, which is the user's file:
   **ask before editing it**. Compose only what the source already supports.
 - `python career.py compose <name>` writes markdown + `.docx` + `.pdf` into `Resume/out/` and runs
   the pypdf gate (text layer readable, page limit). A failed gate is a stop, not a warning.
-- `python career.py verify <lane> --golden <approved.md>` proves a lane still builds byte-identical
+- `python career.py verify <lane> --golden <approved.md>` proves a lane's composed markdown is still byte-identical
   after block edits. Styled output: `--template <id>` (see
   [references/resume-rendering.md](references/resume-rendering.md)).
 - **Truthful-AI rule.** If `check-jd` flagged the posting, or it forbids AI help in the
@@ -82,7 +84,8 @@ Only when the user asks for a resume for a posting.
 
 ## 3. Track
 
-`python career.py status <J-id> <state>`; the engine records when each stage was first reached.
+`python career.py status <J-id> <state>`; the engine tracks the furthest stage reached and the
+first applied and closed dates.
 
 | State | Meaning |
 |---|---|
@@ -95,7 +98,8 @@ Only when the user asks for a resume for a posting.
 | `closed` | over; record how with `outcome` |
 
 `python career.py outcome <J-id> not-selected|ghosted|withdrew|accepted|declined` ends a job
-(it also closes the job; `accepted`/`declined` need `offer` first; `--clear` blanks it). A blank outcome means still active.
+(it also closes the job; `accepted`/`declined` need `offer` first). `--clear` only blanks the
+outcome; reopening a job takes a `status` move.
 Ask before closing a posting just because its page looks dead; record the dead link and let the
 user decide. Only move a status on the user's say-so or on facts they gave you.
 
@@ -138,8 +142,9 @@ add company prose (About, why-me), write it outside the managed block and keep i
 
 ## Report
 
-End with a short digest, or exactly `No new postings on <date>` when nothing was new (steps 0 and
-4 still run):
+End with a short digest. Say exactly `No new postings on <date>` only when nothing was new **and**
+setup, pull, sync, check and backup all went cleanly (steps 0 and 4 still run); otherwise report
+the problems:
 
 - **New**: company, role, comp, lane, ATS URL, J-id; marks FLAGGED / UNVERIFIED-SCAN; `DREAM:` first for dream companies
 - **Folded** duplicates (J-id they matched)
