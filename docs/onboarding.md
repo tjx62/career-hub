@@ -227,7 +227,7 @@ remote says `push: skipped (no remote configured; history is local only)`). Add 
 
 From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` commit
 automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
-`.career/config.toml`). Check what would be committed with `career backup --dry-run`.
+`.career/config.toml`). Check what would be committed with `python career.py backup --dry-run`.
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
 `backup --init` first checks that git can author a commit; with no identity it changes nothing and
 prints a one-line fix (`git init` plus repo-local `git config user.name` / `user.email`): copy and run that line (it uses `;`, so it pastes into PowerShell too), with
