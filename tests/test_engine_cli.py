@@ -121,6 +121,35 @@ class CliTests(unittest.TestCase):
                         "--comp", comp, "--lane", "security", "--url", url,
                         "--vault", str(vault), "--no-sync", *extra, ws=self.ws)
 
+    def test_invalid_settings_are_messages_not_tracebacks(self):
+        head = "```yaml\ndream_companies: []\n"
+        cases = (
+            (head + "never_work_for: []\ntier_overrides: {}\nqueue_sort: middle\n```", "queue_sort"),
+            (head + "never_work_for: []\ntier_overrides: {}\nqueue_size: 0\n```", "queue_size"),
+            (head + "never_work_for: foo\ntier_overrides: {}\n```", "never_work_for"),
+            (head + "never_work_for: [a\ntier_overrides: {}\n```", "never_work_for"),
+            (head + "never_work_for: []\n::: junk\n```", "unknown settings key"),
+            (head + "never_work_for: []\ntier_overrides: {}\n", "not closed"),
+        )
+        for text, word in cases:
+            with self.subTest(word=word, text=text):
+                v = self._vault(text)
+                (v / "Jobs").mkdir()
+                r = self.cli("check", "--vault", str(v), ws=self.ws)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("settings: ERROR", r.stdout)
+                self.assertIn(word, r.stdout)
+                outs = [r.stdout, r.stderr]
+                for argv in (("add", "--company", "Acme", "--role", "SE", "--comp", "$150K",
+                              "--lane", "security", "--url", "https://gh.example.com/a/1"),
+                             ("report",), ("sync-vault",)):
+                    r2 = self.cli(*argv, "--vault", str(v), ws=self.ws)
+                    self.assertEqual(r2.returncode, 1, r2.stdout + r2.stderr)
+                    self.assertIn(word, r2.stdout + r2.stderr)
+                    outs += [r2.stdout, r2.stderr]
+                for out in outs:
+                    self.assertNotIn("Traceback", out)
+
     def test_add_allocates_next_id_and_dedupe_rejects(self):
         v = self._vault()
         r = self._add(v)
