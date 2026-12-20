@@ -149,8 +149,10 @@ def next_id(vault: Path, locks_dir: Path) -> str:
 def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, lane: str,
             url: str, status: str = "matrix", notes: str = "", next_action: str = "",
             settings=None, comp_floor_k: float | None = None, force: bool = False,
-            on_date: str | None = None) -> tuple[str, list[str]]:
-    """Create a job note. Returns (id, warnings). Raises OpsError on refusal."""
+            on_date: str | None = None, jd_flag_for=None) -> tuple[str, list[str]]:
+    """Create a job note. Returns (id, warnings). Raises OpsError on refusal.
+    ``jd_flag_for``: callable(new_id) -> clean|flagged|unverified, the posting-hygiene verdict of a
+    scan made before the note existed; without it the note starts as an explicit ``unverified``."""
     from engine.settings import Settings
 
     if status not in STATUS_ENUM:
@@ -209,6 +211,8 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
         raise OpsError("refusing to create an invalid job note: " + "; ".join(problems))
     new_id = jobnote.allocate_id(idx, locks_dir, floor=counter_floor(vault))
     fields["id"] = new_id
+    flag = jd_flag_for(new_id) if jd_flag_for else "unverified"
+    fields["jd_flag"] = flag if flag in schema.JD_FLAG_ENUM else "unverified"
     body = f"\n## Notes\n\n{notes.strip()}\n" if notes and notes.strip() else ""
     path = jd / jobnote.note_filename(new_id, company, role)
     try:

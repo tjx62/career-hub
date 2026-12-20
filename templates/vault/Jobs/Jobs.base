@@ -9,6 +9,8 @@ properties:
     displayName: Comp max ($K)
   reached:
     displayName: Furthest stage
+  jd_flag:
+    displayName: JD flag
 views:
   - type: table
     name: Active
@@ -24,6 +26,7 @@ views:
       - lane
       - status
       - reached
+      - jd_flag
       - next
     sort:
       - property: comp_max_k
@@ -41,6 +44,7 @@ views:
       - company
       - role
       - status
+      - jd_flag
       - applied
       - next
     sort:
@@ -70,6 +74,7 @@ views:
       - company
       - role
       - status
+      - jd_flag
       - reached
       - outcome
       - found
