@@ -21,6 +21,8 @@ announced in the release notes and keeps a deprecation path.
 
 ## Exit codes
 
+- `compose`: `4` refused because the job note (J-id from `--jid`, the pick list's name or its
+  `output:`) says `jd_flag: flagged`; `--allow-flagged` overrides. `0` built, `1` gate failed.
 - `check-jd`: `0` clean, `4` flagged, `1` unverified (a failed fetch, an unknown host). With
   `--json`, stdout is exactly one JSON document (the `evidence:` line and any backup message go
   to stderr); an unverified posting prints `{"verdict": "unverified", "error": ...}` and exits 1.

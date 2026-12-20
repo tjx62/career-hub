@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · status · outcome · check · rename-unsafe · sync-vault · report · migrate · backup.
+Commands: init · compose · verify · add · backfill-flags · status · outcome · check · rename-unsafe · sync-vault · report · migrate · backup.
 `add`, `status` and `outcome` (and the read-only `next-id`) read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import backup as backup_mod  # noqa: E402
+from engine import jdflag  # noqa: E402
 from engine import jobnote as jobnote_mod  # noqa: E402
 from engine import migrate as migrate_mod  # noqa: E402
 from engine import paths  # noqa: E402
@@ -98,11 +99,47 @@ def cmd_init(args) -> int:
     return 0
 
 
+_JID_IN_NAME = re.compile(r"(?<![A-Za-z0-9])J-(\d{3,})(?!\d)")
+
+
+def _flagged_refusal(args, ws, cfg, compose_mod) -> str | None:
+    """Truthful-AI rule, enforced: a job note whose jd_flag is `flagged` is hand-written, so compose
+    refuses to build for it (unless --allow-flagged). The J-id comes from --jid, else from the pick
+    list's name or its `output:` stem. A lane build (no J-id) is never refused."""
+    if getattr(args, "allow_flagged", False):
+        return None
+    jid = getattr(args, "jid", None)
+    if jid is None:
+        texts = [args.name]
+        try:
+            pick = compose_mod.parse_pick(compose_mod.resolve_lane(ws, args.name).read_text(encoding="utf-8"))
+            texts.append(pick.get("output", ""))
+        except (SystemExit, OSError):
+            pass
+        for t in texts:
+            m = _JID_IN_NAME.search(t or "")
+            if m:
+                jid = f"J-{m.group(1)}"
+                break
+    if jid is None:
+        return None
+    vault = resolve_vault(args, cfg, required=False, home=ws)
+    if vault is None or jdflag.note_flag(vault, jid) != "flagged":
+        return None
+    return (f"compose: refusing to build for {jid}: its note says jd_flag: flagged (the posting hid or "
+            "demanded AI tell-phrases). Truthful-AI rule: hand-write this application; do not build it by "
+            "machine. If you have reviewed the flag and want a build anyway, pass --allow-flagged.")
+
+
 def cmd_compose(args) -> int:
     ws = get_home(args)
     cfg = load_config(ws)
     max_pages = int(cfg.get("engine", {}).get("max_pages", 2))
     from engine import compose as compose_mod  # lazy: keeps --help dependency-free
+    refusal = _flagged_refusal(args, ws, cfg, compose_mod)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 4
     res = compose_mod.run_compose(ws, args.name, outdir=args.outdir, max_pages=max_pages,
                                   template=args.template)
     return 0 if res["ok"] else 1
@@ -179,11 +216,15 @@ def cmd_add(args) -> int:
             vault, _locks_dir(home, vault), company=args.company, role=args.role, comp=args.comp,
             lane=args.lane, url=args.url, status=args.status, notes=args.notes or "",
             next_action=args.next, settings=settings,
-            comp_floor_k=(float(floor) if floor is not None else None), force=args.force)
+            comp_floor_k=(float(floor) if floor is not None else None), force=args.force,
+            jd_flag_for=lambda jid: jdflag.pending_flag(home.evidence_dir, jid))
     except tracker_ops.OpsError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"added {new_id} - {args.company} / {args.role}")
+    if jdflag.pending_flag(home.evidence_dir, new_id) == "flagged":
+        print(f"warning: {new_id} was FLAGGED by an earlier check-jd scan: hand-write this application "
+              "(Truthful-AI rule)")
     for w in warnings:
         print(f"warning: {w}")
     backup_mod.auto_commit(vault, f"career: add {new_id}")
@@ -374,6 +415,44 @@ def cmd_report(args) -> int:
     return 0
 
 
+def _record_flag(args, ws, jid: str, verdict: str) -> None:
+    """check-jd --write: put the verdict on the job note (prints one line; never fails the scan).
+    No note yet: the saved evidence is the pending verdict, and `add` applies it."""
+    vault = resolve_vault(args, load_config(ws), required=False, home=ws)
+    if vault is None:
+        return
+    try:
+        old, new = jdflag.set_flag(vault, jid, verdict, touch=True)
+    except tracker_ops.OpsError as e:
+        if "not found" in str(e):
+            print(f"jd_flag: {jid} has no note yet; the verdict ({verdict}) is saved and `add` will apply it")
+        else:
+            print(f"warning: jd_flag not recorded on {jid}: {e}", file=sys.stderr)
+        return
+    if new == old:
+        kept = " (flagged is never downgraded; clear it by hand after review)" if old == "flagged" and verdict != "flagged" else ""
+        print(f"jd_flag: {jid} stays {new}{kept}")
+    else:
+        print(f"jd_flag: {jid} {old} -> {new}")
+
+
+def cmd_backfill_flags(args) -> int:
+    """Set jd_flag on every note from saved check-jd evidence (idempotent; dry-run unless --write)."""
+    home = get_home(args)
+    if args.write:
+        merge_legacy_state(home)
+    vault = resolve_vault(args, load_config(home), home=home)
+    try:
+        for line in jdflag.backfill(vault, home.evidence_dir, args.write):
+            print(line)
+    except (tracker_ops.OpsError, jobnote_mod.JobNoteError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.write:
+        backup_mod.auto_commit(vault, "career: backfill-flags")
+    return 0
+
+
 def cmd_check_jd(args) -> int:
     """check-jd: hygiene-check a job posting (canary + injection firewall). dry-run default."""
     from engine import posting_hygiene as ph
@@ -437,6 +516,7 @@ def cmd_check_jd(args) -> int:
                       "Use a workspace or vault outside it", file=sys.stderr)
                 return 2
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
+        prior = jdflag.evidence_verdict(ws.evidence_dir, args.jid) if args.jid else None
         (ev / ".").mkdir(parents=True, exist_ok=True)
         (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
          ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
@@ -458,6 +538,9 @@ def cmd_check_jd(args) -> int:
                 fh.write(f"# {args.jid or rep.sha256[:12]} sha256:{rep.sha256[:12]}\n{q}\n")
         print(f"evidence: {ev}", file=sys.stderr if args.json else sys.stdout)
         with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+            if args.jid:
+                jdflag.save_sticky(ws.evidence_dir, args.jid, rep.verdict, prior)
+                _record_flag(args, ws, args.jid, rep.verdict)
             backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
 
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
@@ -570,6 +653,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--outdir", help="override output dir (default <vault>/Resume/out)")
     p.add_argument("--template", help="LaTeX template id under Resume/latex-templates — additionally renders a styled .tex/.pdf (pypdf-gated)")
+    p.add_argument("--jid", help="the job this build is for (default: the J-id in the pick list's name or output:)")
+    p.add_argument("--allow-flagged", action="store_true",
+                   help="build even though the job note says jd_flag: flagged (you reviewed the flag)")
+    p.add_argument("--vault")
     p.set_defaults(func=cmd_compose)
 
     p = sub.add_parser("render-latex", help="render any markdown resume through a LaTeX template (.tex + PDF)")
@@ -635,10 +722,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--jid", help="tracker id for the evidence folder name")
     p.add_argument("--board", help="force board kind: greenhouse|ashby|lever")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/vaults/<vault id>/jd-evidence/<jid>/")
+    p.add_argument("--write", action="store_true", help="save raw + flags evidence into <state dir>/vaults/<vault id>/jd-evidence/<jid>/ and set jd_flag on that job note")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
     p.set_defaults(func=cmd_check_jd)
+
+    p = sub.add_parser("backfill-flags", help="set jd_flag on job notes from saved check-jd evidence (dry-run by default)")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.add_argument("--write", action="store_true", help="apply (default: dry-run)")
+    p.set_defaults(func=cmd_backfill_flags)
 
     p = sub.add_parser("check", help="validate tracker + settings + vault mirror staleness (read-only)")
     p.add_argument("--workspace", help="deprecated; use --home")

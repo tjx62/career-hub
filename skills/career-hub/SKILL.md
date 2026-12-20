@@ -45,11 +45,16 @@ For each candidate posting:
 2. **Canonical URL.** `--url` must be the employer's own ATS page. Aggregator and alert links are
    discovery only: find the employer link. If you cannot, say so instead of adding the aggregator link.
 3. **Hygiene scan.** `python career.py next-id`, then
-   `python career.py check-jd <ATS-URL> --jid <that id>` (offline copy: `--file page.html`).
-   Exit 0 clean. Exit 4 flagged: re-run with `--write` to save evidence, still add, mark it
-   FLAGGED. Exit 1 unverified (fetch failed or host not scannable): still add, mark it
-   UNVERIFIED-SCAN and scan again before tailoring. Never treat a failed scan as clean. Details
-   in [references/posting-hygiene.md](references/posting-hygiene.md).
+   `python career.py check-jd <ATS-URL> --jid <that id> --write` (offline copy: `--file page.html`).
+   **Always pass `--write`**: the engine records the verdict (and saves the evidence), so it lives in
+   the vault and not in your memory. Once the note exists its `jd_flag` property is the single source
+   of truth (`clean`, `flagged`, `unverified`); scanned before `add`, the verdict is held in state
+   and `add` applies it to the new note. Exit 0 clean. Exit 4 flagged: still add, mark it FLAGGED
+   (the note says `jd_flag: flagged`; the Dashboard shows `hand-write`). Exit 1 unverified (fetch failed
+   or host not scannable): still add (`jd_flag: unverified`), mark it UNVERIFIED-SCAN and scan
+   again before tailoring. Never treat a failed scan as clean; the engine never turns flagged back
+   into clean, only the user does, by hand. Details in
+   [references/posting-hygiene.md](references/posting-hygiene.md).
 4. **Add.** Single-quote the comp: double quotes let the shell eat `$170`.
    `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url <ATS-URL>`
    Record the range as posted. Re-read the new `Jobs/J-###` note and report a mangled comp
@@ -67,8 +72,11 @@ For each candidate posting:
 ## 2. Tailor and build
 
 Only when the user asks for a resume for a posting. First make sure the posting has a
-`check-jd` verdict (step 1.3); an unscanned or UNVERIFIED-SCAN posting gets scanned now. Compose
-itself only blocks phrases already quarantined, it does not scan.
+`check-jd` verdict (step 1.3): read `jd_flag` in the job note. `unverified` (or missing) means
+scan now with `check-jd --jid <J-id> --write`. Compose does not scan; it blocks phrases already
+quarantined and **refuses** (exit 4) to build for a J-id whose note says `jd_flag: flagged`. It finds
+the J-id in the pick list's name or `output:` (or pass `--jid`). Never use `--allow-flagged`
+yourself: it exists for the user, after they have reviewed the flag.
 
 - Pick lists live in `Resume/tailored/` (lane defaults `_<lane>.md`, per-job copies of
   `TEMPLATE.md`). They select block ids from `Resume/resume-source.md`, which is the user's file:
@@ -78,7 +86,7 @@ itself only blocks phrases already quarantined, it does not scan.
 - `python career.py verify <lane> --golden <approved.md>` proves a lane's composed markdown is still byte-identical
   after block edits. Styled output: `--template <id>` (see
   [references/resume-rendering.md](references/resume-rendering.md)).
-- **Truthful-AI rule.** If `check-jd` flagged the posting, or it forbids AI help in the
+- **Truthful-AI rule.** If the note says `jd_flag: flagged` (a `check-jd` flag), or it forbids AI help in the
   application, do not compose prose for it: give the user a talking-points outline and let them
   hand-write. Never copy quarantined phrases anywhere. Claim only skills the user's own intake
   marks as used or owned; call anything else adjacent or roadmap.
@@ -104,6 +112,9 @@ first applied and closed dates.
 outcome; reopening a job takes a `status` move.
 Ask before closing a posting just because its page looks dead; record the dead link and let the
 user decide. Only move a status on the user's say-so or on facts they gave you.
+
+Older vaults whose notes never got a verdict: `python career.py backfill-flags --home <vault>`
+(dry-run), then `--write`. It sets `jd_flag` from saved `check-jd` evidence and never lowers `flagged`.
 
 ## 4. Close every run (even when nothing was new)
 

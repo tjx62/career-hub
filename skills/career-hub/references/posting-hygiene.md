@@ -14,8 +14,16 @@ python career.py check-jd <url> --json                              # one JSON d
 | Exit | Verdict | What you do |
 |---|---|---|
 | 0 | clean | continue |
-| 4 | flagged | re-run with `--write`, still add the job, mark FLAGGED, hand-write rule applies |
+| 4 | flagged | still add the job, mark FLAGGED, hand-write rule applies |
 | 1 | unverified | the fetch failed or the host is not scannable; add, mark UNVERIFIED-SCAN, scan again before tailoring |
+
+Always scan with `--write`. It records the verdict as the job note's `jd_flag` property
+(`clean` | `flagged` | `unverified`) and bumps `updated`; without `--write` nothing changes. Scanned
+before the note exists, the verdict waits in state and `add` applies it. A flagged note is never
+set back to clean by the engine (the user adjudicates, by editing the property). The Dashboard
+queue shows `⚠ hand-write` on flagged jobs, `Jobs.base` has a `jd_flag` column, and `compose`
+refuses to build for a flagged J-id unless `--allow-flagged` (a user decision after review).
+`python career.py backfill-flags [--write]` fills `jd_flag` on older notes from saved evidence.
 
 Rules:
 

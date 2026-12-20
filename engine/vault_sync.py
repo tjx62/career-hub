@@ -346,6 +346,9 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
         status = r.status
         if r.next.strip().lower().startswith("user-decide"):
             status = f"{status} · user-decide"
+        if r.jd_flag == "flagged":
+            # Truthful-AI rule: nobody tailors a flagged posting by machine by mistake
+            status = f"{status} · ⚠ hand-write"
         next_cell = esc(clean_next_cell(r.next))
         comp = esc(r.comp) or "TBD"
         lines.append(f"| {r.link} | {_company_link(r, note_names)} | {esc(r.role)} | {comp} | "
@@ -380,6 +383,8 @@ properties:
     displayName: Comp max ($K)
   reached:
     displayName: Furthest stage
+  jd_flag:
+    displayName: JD flag
 views:
   - type: table
     name: Active
@@ -395,6 +400,7 @@ views:
       - lane
       - status
       - reached
+      - jd_flag
       - next
     sort:
       - property: comp_max_k
@@ -412,6 +418,7 @@ views:
       - company
       - role
       - status
+      - jd_flag
       - applied
       - next
     sort:
@@ -441,6 +448,7 @@ views:
       - company
       - role
       - status
+      - jd_flag
       - reached
       - outcome
       - found

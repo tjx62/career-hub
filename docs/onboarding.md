@@ -258,6 +258,11 @@ python career.py check
 Companies blocks) and any schema or layout changes in the new engine; `check` should then
 report no problems and `vault-mirror: fresh`.
 
+**One-off after the posting-hygiene fix:** older notes still say `jd_flag: unverified` even where
+`check-jd --write` had saved a verdict. Preview with `python career.py backfill-flags`, apply with
+`python career.py backfill-flags --write`, then `sync-vault --write`. It only reads saved evidence and
+never lowers `flagged`; run it again any time (it is idempotent).
+
 **Your guide notes are not updated for you.** `Apply Workflow.md`, `Find Jobs.md`,
 `Career Reference.md`, `Career Hub.md` and the explanation text in `Career Settings.md` are
 copied once when you create the vault and are yours from then on: the engine never rewrites
