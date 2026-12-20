@@ -53,6 +53,21 @@ hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 
 > Full walkthrough (with expected output): **[docs/onboarding.md](docs/onboarding.md)**
 
+## Using it with an agent
+
+`skills/career-hub/SKILL.md` teaches an AI agent the same workflow this repo documents (check the
+vault, ingest postings, tailor, track, sync, back up) and the limits it must keep (it never applies
+to a job or sends anything). It is a plain `SKILL.md` with front matter, so any agent that reads
+skills can use it:
+
+- **Claude Code:** copy or symlink `skills/career-hub` to `~/.claude/skills/career-hub` (all
+  projects) or `.claude/skills/career-hub` inside a project.
+- **Hermes, Codex and others:** point the agent's skills directory (or its "extra skill folders"
+  setting) at this repo's `skills/` folder, or copy the `career-hub` folder into it.
+
+Give the agent your vault path and state dir (`--home`, `CAREER_STATE_DIR`); it asks if it does not
+know them. `AGENTS.md` in the repo root is for people developing the engine, not for using it.
+
 ## Give feedback
 
 Something broke or confused you? Please [open a bug report](https://github.com/tjx62/career-hub/issues/new?template=bug_report.yml). It asks for
