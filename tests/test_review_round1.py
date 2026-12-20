@@ -43,7 +43,7 @@ class Tmp(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         self.addCleanup(self._td.cleanup)
-        self.tmp = Path(self._td.name)
+        self.tmp = Path(os.path.realpath(self._td.name))   # macOS temp dirs sit under the /var symlink
 
 
 # ---------------------------------------------------------------- migrate: silent data loss

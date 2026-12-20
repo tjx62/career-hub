@@ -274,7 +274,9 @@ class P4BackupInit(unittest.TestCase):
         backup._git(parent, "config", "user.email", "p@example.com")
         inner = parent / "Career"
         shutil.move(str(self.vault), inner)
-        with mock.patch.dict(os.environ, self.noid):
+        # useConfigOnly: macOS git would otherwise derive a name from the account
+        only = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly", "GIT_CONFIG_VALUE_0": "true"}
+        with mock.patch.dict(os.environ, {**self.noid, **only}):
             for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
                 os.environ.pop(k)
             self.assertIsNotNone(backup.check_identity(inner))

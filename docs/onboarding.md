@@ -3,7 +3,9 @@
 All fictional. Every command must succeed exactly as written; if you need to edit
 anything, that is a bug in the docs (open an issue). Commands are shown for bash; Windows
 forms are given where they differ. [onboarding-test.md](onboarding-test.md) is a dated
-transcript of a clean run of this page.
+transcript of a clean run of this page. The commands below are run end to end, on Windows, macOS
+and Linux, by `scripts/onboarding_smoke.py` on every change (CI); a test fails if this page gains a
+`python career.py` command that script does not run.
 
 > **Truthful-AI rule:** if a job posting embeds anti-AI instructions or a detection
 > canary, hand-write that application entirely — do not use engine output for the prose.
@@ -225,7 +227,7 @@ remote says `push: skipped (no remote configured; history is local only)`). Add 
 
 From then on `add`/`status`/`outcome`/`sync-vault --write`/`report --write` commit
 automatically, and `career backup` pushes (or set `auto_push = true` under `[backup]` in
-`.career/config.toml`). Check what would be committed with `career backup --dry-run`.
+`.career/config.toml`). Check what would be committed with `python career.py backup --dry-run`.
 The `.gitignore` keeps the comp floor, offers, agent state and resume exports out.
 `backup --init` first checks that git can author a commit; with no identity it changes nothing and
 prints a one-line fix (`git init` plus repo-local `git config user.name` / `user.email`): copy and run that line (it uses `;`, so it pastes into PowerShell too), with

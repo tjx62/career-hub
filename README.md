@@ -17,7 +17,7 @@ private vault repo while this shareable repo contains only the engine, templates
 
 ## Quickstart
 
-You need Python 3.11+ and git. Keep the vault **outside** OneDrive and other file-sync folders
+You need Python 3.11 or newer (CI tests 3.11 to 3.14 on Windows, macOS and Linux) and git. Keep the vault **outside** OneDrive and other file-sync folders
 (it becomes a git repo).
 
 ```bash
@@ -52,6 +52,12 @@ hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 > along with `status` and `outcome`.
 
 > Full walkthrough (with expected output): **[docs/onboarding.md](docs/onboarding.md)**
+
+## Give feedback
+
+Something broke or confused you? Please [open a bug report](https://github.com/tjx62/career-hub/issues/new?template=bug_report.yml). It asks for
+your OS, Python version, the command and its output. **Never paste personal data** (resumes, comp,
+emails, job lists); the fictional example vault reproduces nearly everything.
 
 ## The CLI
 
