@@ -7,10 +7,13 @@ settings as fail-closed: a malformed block raises SettingsError and sync-vault /
 abort rather than proceed with `never_work_for` treated as empty, so an excluded employer
 can never resurface because of a typo.
 
-Recognized subset (exactly these three keys):
+Recognized subset (the first three are required, the last two optional):
     dream_companies: []        # or: dream_companies: \n  - Name\n  - Name
     never_work_for: []         # hard exclude; wins all ties
     tier_overrides: {}         # or: tier_overrides: \n  Company: dream|boost|normal|hold|avoid
+
+    queue_sort: max            # optional: max | mid | min of the posted pay range (default max)
+    queue_size: 15             # optional: whole number 1..100, jobs in the Dashboard queue (default 15)
 
 Unknown keys, wrong types, duplicate keys, unknown tier values and non-fenced YAML all raise.
 """
@@ -21,7 +24,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_KEYS = ("dream_companies", "never_work_for", "tier_overrides")
+ALLOWED_KEYS = ("dream_companies", "never_work_for", "tier_overrides", "queue_sort", "queue_size")
+REQUIRED_KEYS = ("dream_companies", "never_work_for", "tier_overrides")
+QUEUE_SORTS = ("max", "mid", "min")
+DEFAULT_QUEUE_SORT = "max"
+DEFAULT_QUEUE_SIZE = 15
+SCALAR_KEYS = ("queue_sort", "queue_size")
 ALLOWED_TIERS = ("dream", "boost", "normal", "hold", "avoid")
 LIST_KEYS = ("dream_companies", "never_work_for")
 
@@ -37,6 +45,8 @@ class Settings:
     dream_companies: tuple[str, ...] = ()
     never_work_for: tuple[str, ...] = ()
     tier_overrides: dict[str, str] = None  # type: ignore[assignment]
+    queue_sort: str = DEFAULT_QUEUE_SORT
+    queue_size: int = DEFAULT_QUEUE_SIZE
 
     def __post_init__(self):
         if self.tier_overrides is None:
@@ -44,7 +54,8 @@ class Settings:
 
     @property
     def is_default(self) -> bool:
-        return not (self.dream_companies or self.never_work_for or self.tier_overrides)
+        return not (self.dream_companies or self.never_work_for or self.tier_overrides) \
+            and self.queue_sort == DEFAULT_QUEUE_SORT and self.queue_size == DEFAULT_QUEUE_SIZE
 
     # --- queries used by the engine -------------------------------------------
     def tier(self, company: str) -> str:
@@ -140,9 +151,14 @@ def _parse_fenced(yaml_text: str) -> dict:
             raise SettingsError(f"unknown settings key {key!r} (allowed: {ALLOWED_KEYS})")
         if key in out:
             raise SettingsError(f"duplicate settings key {key!r}")
+        if val == "" and key in SCALAR_KEYS:
+            raise SettingsError(f"{key} needs a value (or delete the line to use the default)")
         if val == "":
             out[key] = [] if key in LIST_KEYS else {}
             current_key = key  # items may follow
+        elif key in SCALAR_KEYS:
+            out[key] = _plain_scalar(val)
+            current_key = None
         elif val == "[]":
             out[key] = []
             current_key = None
@@ -153,7 +169,7 @@ def _parse_fenced(yaml_text: str) -> dict:
             raise SettingsError(f"unsupported inline value for {key}: {val!r}")
     if current_key is not None:
         pass  # key left open with no items = empty list
-    missing = [k for k in ALLOWED_KEYS if k not in out]
+    missing = [k for k in REQUIRED_KEYS if k not in out]
     if missing:
         raise SettingsError(f"missing required keys: {missing}")
     for k in ("dream_companies", "never_work_for"):
@@ -161,6 +177,14 @@ def _parse_fenced(yaml_text: str) -> dict:
             raise SettingsError(f"{k} must be a list")
     if not isinstance(out.get("tier_overrides"), dict):
         raise SettingsError("tier_overrides must be a map")
+    if "queue_sort" in out and out["queue_sort"] not in QUEUE_SORTS:
+        raise SettingsError(f"queue_sort {out['queue_sort']!r} not in {QUEUE_SORTS} "
+                            "(max = top of the posted range, mid = middle, min = bottom)")
+    if "queue_size" in out:
+        raw = out["queue_size"]
+        if not re.fullmatch(r"\d{1,4}", raw) or not 1 <= int(raw) <= 100:
+            raise SettingsError(f"queue_size {raw!r} must be a whole number from 1 to 100")
+        out["queue_size"] = int(raw)
     return out
 
 
@@ -192,6 +216,8 @@ def parse_settings_text(text: str) -> Settings:
         dream_companies=tuple(data["dream_companies"]),
         never_work_for=tuple(data["never_work_for"]),
         tier_overrides=dict(data["tier_overrides"]),
+        queue_sort=data.get("queue_sort", DEFAULT_QUEUE_SORT),
+        queue_size=data.get("queue_size", DEFAULT_QUEUE_SIZE),
     )
 
 

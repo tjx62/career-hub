@@ -47,10 +47,10 @@ _COMP_RANGE_RE = re.compile(
     r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?(?:\s*(?:[–—-]|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?)?", re.I)
 
 
-def comp_max_k(comp: str) -> float | None:
-    """Posted comp ceiling in $K from '$120K-$210K', '$120-210K', '$120,000 - $210,000',
-    '$100K - $130,000' ('TBD', hourly, bonuses under $20K -> None). Each end is read on its own
-    ('K' on either end of a range applies to a bare number under 1000); the largest base wins."""
+def _comp_bounds(comp: str) -> tuple[float, float] | None:
+    """(low, high) in $K of the posted base range: each end is read on its own ('K' on either end
+    of a range applies to a bare number under 1000); the range with the largest top wins. A single
+    figure has low == high. Hourly, 'TBD' and bonuses under $20K -> None."""
     best = None
     for m in _COMP_RANGE_RE.finditer(comp or ""):
         lo_s, lo_k, hi_s, hi_k = m.group(1), m.group(2), m.group(3), m.group(4)
@@ -71,9 +71,22 @@ def comp_max_k(comp: str) -> float | None:
                 vals.append(n)
         if vals:
             v = max(vals)
-            if v >= 20 and (best is None or v > best):     # a $5K bonus is not a base range
-                best = v
+            if v >= 20 and (best is None or v > best[1]):     # a $5K bonus is not a base range
+                best = (min(vals), v)
     return best
+
+
+def comp_max_k(comp: str) -> float | None:
+    """Posted comp ceiling in $K from '$120K-$210K', '$120-210K', '$120,000 - $210,000',
+    '$100K - $130,000' ('TBD', hourly, bonuses under $20K -> None)."""
+    b = _comp_bounds(comp)
+    return b[1] if b else None
+
+
+def comp_min_k(comp: str) -> float | None:
+    """Posted comp floor in $K, same parsing as comp_max_k; a single figure is its own floor."""
+    b = _comp_bounds(comp)
+    return b[0] if b else None
 
 
 def valid_date(v) -> bool:

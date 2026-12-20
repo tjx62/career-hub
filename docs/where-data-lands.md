@@ -14,7 +14,7 @@ inside the vault, links included).
 | Resume block bank, pick lists, intake | vault `Resume/` | `compose` | vault git remote |
 | Resume exports (.docx/.pdf/.md) | vault `Resume/out/` | you | **no** (build output, git-ignored) |
 | Company prose | vault `Companies/` | none | vault git remote |
-| Preferences (tiers, never-work-for) | vault `Career Settings.md` | engine (read-only, fail-closed) | vault git remote |
+| Preferences (tiers, never-work-for, queue pay order and size) | vault `Career Settings.md` | engine (read-only, fail-closed) | vault git remote |
 | Hub / workflow notes | vault (seeded once from `templates/vault/`) | none | vault git remote |
 | Canary phrases, schema/id hint, non-sensitive config | vault `.career/` | engine | vault git remote |
 | Dashboard, Ingest Log, `Reports/*.svg` | vault (generated; the notes carry a hash footer, the SVGs are tracked by the sync ledger) | you (the phone reads the SVGs) | vault git remote |

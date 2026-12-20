@@ -12,7 +12,7 @@ owner: user
 | Ingest history | local machine state | redacted mirror in the vault (`Ingest Log`) |
 | Filters, comp floor | local `career.toml` (state dir) | private (negotiation-sensitive); never in the vault |
 | Company research prose | vault `Companies/*.md` | yours; the managed block is engine-written from the job notes |
-| Tiers, exclusions | vault [[Career Settings]] | read-only to every tool |
+| Tiers, exclusions, queue pay order and size | vault [[Career Settings]] | read-only to every tool |
 
 ## Engine commands
 

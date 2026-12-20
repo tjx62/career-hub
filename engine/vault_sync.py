@@ -154,6 +154,17 @@ class Job:
     def number(self) -> int:
         return schema.id_number(self.id) or 0
 
+    def queue_pay_k(self, how: str) -> float | None:
+        """Pay in $K that ranks this job: top, middle or bottom of the posted range, read from the
+        comp text. No parseable low end -> the stored top for all three; no pay at all -> None."""
+        hi = self.comp_max_k
+        if hi is None:
+            return None
+        lo = schema.comp_min_k(self.comp)
+        if lo is None or lo > hi:
+            lo = hi
+        return {"max": hi, "min": lo}.get(how, (lo + hi) / 2.0)
+
 
 def job_from_fields(f: dict, stem: str = "") -> Job:
     def t(k):
@@ -316,12 +327,17 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
                 if ctx.settings.tier(r.company) not in ("avoid", "never")]
     # one ordering for the whole queue (tier, then comp): a dream employer with comp "TBD" must not
     # fall behind fifteen ordinary captured jobs and vanish from the top 15
-    eligible.sort(key=lambda r: (ctx.settings.RANK.get(ctx.settings.tier(r.company), 9),
-                                 -(r.comp_max_k if r.comp_max_k is not None else -1), r.number))
-    queue = eligible[:15]
+    how = ctx.settings.queue_sort
+
+    def pay(r):
+        v = r.queue_pay_k(how)
+        return -1 if v is None else v
+    eligible.sort(key=lambda r: (ctx.settings.RANK.get(ctx.settings.tier(r.company), 9), -pay(r), r.number))
+    queue = eligible[:ctx.settings.queue_size]
+    rule = {"max": "posted comp max", "mid": "posted comp midpoint", "min": "posted comp min"}[how]
     lines += report.render_card(ctx.rows, today_local(),
                               review_note=(ctx.vault / "Review - Backfill.md").is_file()).split("\n")
-    lines += ["## Application queue (settings tier → posted comp max — apply from the top)",
+    lines += [f"## Application queue (settings tier → {rule} — apply from the top)",
               "| ID | Company | Role | Comp | Tier | Status | Next |",
               "|---|---|---|---|---|---|---|"]
     for r in queue:
