@@ -286,12 +286,49 @@ class VaultSyncTests(unittest.TestCase):
         self.assertTrue(any(l.startswith("SKIP Career Dashboard.md") for l in log), log)
 
     def test_normalise_md_ignores_formatting_only(self):
-        a = "| A | B |\n|---|:--:|\n| x | y |\n* item\n"
-        b = "| A     | B  |\r\n| ----- | :-: |  \r\n| x     | y  |\r\n- item\r\n\r\n"
+        a = "| A | B |\n|---|:--:|\n| x | y |\n"
+        b = "| A     | B  |\r\n| ----- | :-: |  \r\n| x     | y  |\r\n\r\n"
         self.assertEqual(vs.normalise_md(a), vs.normalise_md(b))
         self.assertNotEqual(vs.normalise_md(a), vs.normalise_md(a.replace("| y |", "| z |")))
         self.assertNotEqual(vs.normalise_md(a), vs.normalise_md(a + "extra\n"))
         self.assertNotEqual(vs.normalise_md("|:--|\n"), vs.normalise_md("|--:|\n"))
+        # data cells and code are content, not formatting
+        self.assertNotEqual(vs.normalise_md("| a | - |\n"), vs.normalise_md("| a | -- |\n"))
+        self.assertNotEqual(vs.normalise_md("```\n* x\n```\n"), vs.normalise_md("```\n+ x\n```\n"))
+        self.assertNotEqual(vs.normalise_md("```\n| a |\n```\n"), vs.normalise_md("```\n|  a  |\n```\n"))
+
+    def test_padding_adopted_stays_stable_and_check_agrees(self):
+        vs.sync(self.ctx, write=True, log=None)
+        dash = self.vault / "Career Dashboard.md"
+        padded = self._obsidian_pad(dash.read_text("utf-8"))
+        dash.write_text(padded, encoding="utf-8", newline="\n")
+        led = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        self.assertFalse(led.hand_edited("Career Dashboard.md", dash.read_bytes()))
+        for _ in range(2):          # idempotent: never rewritten, never skipped
+            log = []
+            self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0, log)
+            self.assertEqual(dash.read_text("utf-8"), padded)
+            self.assertFalse(any(l.startswith(("WRITE Career", "SKIP")) for l in log), log)
+        dash.write_text(padded.replace("| ", "| Z", 1), encoding="utf-8", newline="\n")
+        led = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        self.assertTrue(led.hand_edited("Career Dashboard.md", dash.read_bytes()))
+
+    def test_old_ledger_without_norm_is_seeded_on_unchanged_sync(self):
+        vs.sync(self.ctx, write=True, log=None)
+        lp = self.state / ".vault-sync.json"
+        data = json.loads(lp.read_text("utf-8"))
+        for sec in data["vaults"].values():
+            sec.pop("norm", None)
+        lp.write_text(json.dumps(data), encoding="utf-8")
+        vs.sync(self.ctx, write=True, log=None)          # untouched file: seeds the baseline
+        self.assertIn("Career Dashboard.md",
+                      vs.Ledger(lp, self.vault).section.get("norm", {}))
+        dash = self.vault / "Career Dashboard.md"
+        dash.write_text(self._obsidian_pad(dash.read_text("utf-8")), encoding="utf-8", newline="\n")
+        note = next((self.vault / "Jobs").glob("J-007 *.md"))
+        note.write_text(note.read_text("utf-8") + "\nmore prose\n", encoding="utf-8")
+        log = []
+        self.assertEqual(vs.sync(load(self.vault, self.state), write=True, log=log), 0, log)
 
     def test_hand_edited_jobs_base_is_kept(self):
         vs.sync(self.ctx, write=True, log=None)

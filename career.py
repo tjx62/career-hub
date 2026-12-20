@@ -303,7 +303,7 @@ def cmd_check(args) -> int:
         led = vs.Ledger(home.state_dir / ".vault-sync.json", vault)
         for rel, digest in sorted(led.section.get("files", {}).items()):
             f = vault / rel
-            if f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+            if f.is_file() and led.hand_edited(rel, f.read_bytes()):
                 print(f"SKIP {rel}: hand-edited since last sync (sync-vault will not overwrite it)")
             elif not f.exists() and rel not in vs.RETIRED:
                 print(f"MISSING {rel}: generated earlier, now absent (run sync-vault --write)")

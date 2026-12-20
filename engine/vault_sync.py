@@ -598,6 +598,13 @@ class Ledger:
     def prior_norm(self, rel: str) -> str | None:
         return self.section.get("norm", {}).get(rel)
 
+    def hand_edited(self, rel: str, raw: bytes) -> bool:
+        """The file's bytes differ from what sync last wrote by more than formatting."""
+        if hashlib.sha256(raw).hexdigest() == self.prior_hash(rel):
+            return False
+        return not (rel.endswith(".md") and self.prior_norm(rel) is not None
+                    and norm_hash(raw.decode("utf-8", "replace")) == self.prior_norm(rel))
+
     def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False,
                norm: str | None = None) -> None:
         self.section.setdefault("files", {})[rel] = digest
@@ -645,31 +652,33 @@ def _untimed_text(text: str) -> str:
 
 _SEP_CELL = re.compile(r":?-+:?")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
-_BULLET = re.compile(r"^(\s*)[*+](\s)")
+_FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def _norm_table_row(line: str) -> str:
     cells = [c.strip() for c in _CELL_SPLIT.split(line.strip())]
-    out = []
-    for c in cells:
-        if c and _SEP_CELL.fullmatch(c):      # '| ------ |' -> '|---|', alignment colons kept
-            c = (":" if c.startswith(":") else "") + "---" + (":" if c.endswith(":") else "")
-        out.append(c)
-    return "|".join(out)
+    inner = [c for c in cells[1:-1] if c] if len(cells) > 2 else []
+    if inner and all(_SEP_CELL.fullmatch(c) for c in inner):
+        # delimiter row only: '| ------ |' -> '|---|', alignment colons kept
+        cells = [(":" if c.startswith(":") else "") + "---" + (":" if c.endswith(":") else "")
+                 if c else c for c in cells]
+    return "|".join(cells)
 
 
 def normalise_md(text: str) -> str:
     """Formatting-only form of a generated note, for hand-edit detection. Obsidian re-serialises
-    on interaction: it pads table cells to aligned columns and widens the '---' separator, and
-    may change line endings, trailing whitespace, the final newline and '*'/'+' bullet markers.
-    None of that is a content change; a cell's text or an added line still differs."""
-    out = []
+    on interaction: it pads table cells to aligned columns and widens the delimiter row's '---',
+    and may change line endings, trailing whitespace and the final newline. None of that is a
+    content change; a cell's text or an added line still differs. Fenced code is left as written.
+    (List markers and escaped pipes are deliberately not normalised: Obsidian keeps them as
+    written, and treating them as equal could hide a real edit.)"""
+    out, fenced = [], False
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = line.rstrip()
-        if line.lstrip().startswith("|"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and line.lstrip().startswith("|"):
             line = _norm_table_row(line)
-        else:
-            line = _BULLET.sub(r"\1-\2", line)
         out.append(line)
     return "\n".join(out).strip("\n") + "\n"
 
@@ -803,6 +812,14 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
             log.append(f"SKIP {rel}: hand-edited since last sync (hash differs from ledger) — "
                        "resolve by hand, then delete its ledger entry")
             skipped += 1
+            continue
+        if (current is not None and prior == current and rel.endswith(".md")
+                and norm_hash(before.decode("utf-8", "replace")) == norm_hash(rendered)):
+            # same content as we would write (maybe Obsidian-formatted, adopted earlier): keep the bytes,
+            # and seed the formatting baseline an older ledger lacks
+            if write and ledger.prior_norm(rel) is None:
+                ledger.record(rel, current, context.jobs_hash, norm=norm_hash(rendered))
+            log.append(f"OK   {rel}: unchanged")
             continue
         if current is not None and prior == current and _untimed(f) == _untimed_text(rendered):
             log.append(f"OK   {rel}: unchanged")      # only the 'synced <time>' stamp would differ
