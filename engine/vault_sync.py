@@ -595,8 +595,14 @@ class Ledger:
     def prior_hash(self, rel: str) -> str | None:
         return self.section.get("files", {}).get(rel)
 
-    def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False) -> None:
+    def prior_norm(self, rel: str) -> str | None:
+        return self.section.get("norm", {}).get(rel)
+
+    def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False,
+               norm: str | None = None) -> None:
         self.section.setdefault("files", {})[rel] = digest
+        if norm is not None:     # hash of the formatting-normalised note (Markdown only)
+            self.section.setdefault("norm", {})[rel] = norm
         if created:     # sync made this file (it was absent): `migrate --undo` may remove it again
             self.section.setdefault("created", {})[rel] = True
         self.section["jobs_hash"] = jobs_hash
@@ -607,6 +613,7 @@ class Ledger:
     def forget(self, rel: str) -> None:
         self.section.get("files", {}).pop(rel, None)
         self.section.get("created", {}).pop(rel, None)
+        self.section.get("norm", {}).pop(rel, None)
 
     def record_company(self, rel: str, before: bytes, after: bytes) -> None:
         """A Companies note sync rewrote: keep the note as it was before the FIRST sync write of
@@ -634,6 +641,42 @@ _SYNCED_RE = re.compile(r"· synced \S+\*")
 
 def _untimed_text(text: str) -> str:
     return _SYNCED_RE.sub("· synced *", text.replace("\r\n", "\n"))
+
+
+_SEP_CELL = re.compile(r":?-+:?")
+_CELL_SPLIT = re.compile(r"(?<!\\)\|")
+_BULLET = re.compile(r"^(\s*)[*+](\s)")
+
+
+def _norm_table_row(line: str) -> str:
+    cells = [c.strip() for c in _CELL_SPLIT.split(line.strip())]
+    out = []
+    for c in cells:
+        if c and _SEP_CELL.fullmatch(c):      # '| ------ |' -> '|---|', alignment colons kept
+            c = (":" if c.startswith(":") else "") + "---" + (":" if c.endswith(":") else "")
+        out.append(c)
+    return "|".join(out)
+
+
+def normalise_md(text: str) -> str:
+    """Formatting-only form of a generated note, for hand-edit detection. Obsidian re-serialises
+    on interaction: it pads table cells to aligned columns and widens the '---' separator, and
+    may change line endings, trailing whitespace, the final newline and '*'/'+' bullet markers.
+    None of that is a content change; a cell's text or an added line still differs."""
+    out = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = line.rstrip()
+        if line.lstrip().startswith("|"):
+            line = _norm_table_row(line)
+        else:
+            line = _BULLET.sub(r"\1-\2", line)
+        out.append(line)
+    return "\n".join(out).strip("\n") + "\n"
+
+
+def norm_hash(text: str) -> str:
+    """Hash of the normalised note, ignoring the 'synced <time>' stamp."""
+    return hashlib.sha256(normalise_md(_untimed_text(text)).encode("utf-8")).hexdigest()
 
 
 def _untimed(f: Path) -> str | None:
@@ -727,7 +770,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
             # identical to what we would write apart from the "synced <time>" stamp: another machine
             # (or an earlier run without our ledger) wrote it; adopt it instead of calling it an edit
             if write:
-                ledger.record(rel, current, context.jobs_hash)
+                ledger.record(rel, current, context.jobs_hash,
+                              norm=norm_hash(rendered) if rel.endswith(".md") else None)
             log.append(f"OK   {rel}: unchanged")
             continue
         if rel in USER_TUNABLE and prior is None and current is not None and current != target_hash(rendered):
@@ -744,6 +788,17 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                        "move it aside (or delete it) to let sync write the generated version")
             skipped += 1
             continue
+        if prior and current is not None and current != prior and rel.endswith(".md"):
+            # raw hash differs: is it only Obsidian's re-padding/reformatting?
+            nd = norm_hash(before.decode("utf-8", "replace"))
+            if nd == norm_hash(rendered):
+                # formatting-only difference from what we would write: keep their bytes
+                if write:
+                    ledger.record(rel, current, context.jobs_hash, norm=nd)
+                log.append(f"OK   {rel}: unchanged (formatting only)")
+                continue
+            if nd == ledger.prior_norm(rel):
+                prior = current      # same content we last wrote, only reformatted: regenerate below
         if prior and current is not None and current != prior:
             log.append(f"SKIP {rel}: hand-edited since last sync (hash differs from ledger) — "
                        "resolve by hand, then delete its ledger entry")
@@ -765,7 +820,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                 log.append(f"SKIP {rel}: changed while syncing; run sync-vault again")
                 skipped += 1
                 continue
-            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash, created=before is None)
+            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash, created=before is None,
+                          norm=norm_hash(rendered) if rel.endswith(".md") else None)
             log.append(f"WRITE {rel}")
         else:
             state = "new" if current is None else (
@@ -827,7 +883,8 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             log.append(f"SKIP Companies/{note.name}: {exc}")
             skipped += 1
             continue
-        if new_text == text or what.endswith("(skipped)"):
+        if (new_text == text or what.endswith("(skipped)")
+                or normalise_md(new_text) == normalise_md(text)):     # Obsidian re-padding is not a change
             log.append(f"OK   Companies/{note.name}: {what or 'already current'}")
             continue
         if write:

@@ -110,7 +110,8 @@ In this order:
 1. `python career.py sync-vault --home <vault>` (dry-run) to read the plan, then `--write`.
 2. `python career.py check --home <vault>`. Expect `vault-mirror: fresh`. Exit 3 STALE: run
    `sync-vault --write` again, then `check`. A `SKIP <file>: hand-edited ...` line means someone
-   edited a generated note: **report it, do not "fix" it** (never overwrite or delete the note or
+   changed the content of a generated note (formatting-only changes Obsidian makes, such as
+   re-padded tables, `---` separator widths, line endings or trailing whitespace, are ignored): **report it, do not "fix" it** (never overwrite or delete the note or
    edit the ledger). `MISSING <file>` also goes in the report.
 3. `python career.py backup --home <vault>` commits and pushes to the vault's private remote,
    never forced. If it refuses (forbidden file tracked, unfinished merge), report the message;

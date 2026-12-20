@@ -27,7 +27,8 @@ announced in the release notes and keeps a deprecation path.
 - `check`: `0` fine, `3` the dashboard is stale (job notes or `Career Settings.md` changed
   since it was generated), `1` a job note is unreadable/invalid or ids clash. Lines that agents
   may match on: `vault-mirror: fresh`, `vault-mirror: STALE (run sync-vault --write, then check)`, and
-  `SKIP <file>: hand-edited since last sync ...` for each generated note someone edited, and
+  `SKIP <file>: hand-edited since last sync ...` for each generated note whose content someone changed
+  (Obsidian's formatting-only rewrites, like table re-padding, are ignored), and
   `MISSING <file>` (also exit 3) for a generated file that went away.
 - `migrate --write`: `2` and nothing written while any `[ERROR]` line is shown (a row it could not
   convert, a stranded or mis-ordered tracker, an unreadable note already in `Jobs/`).
