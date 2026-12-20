@@ -267,6 +267,19 @@ def _company_link(row, note_names: set[str]) -> str:
     return esc(row.company)
 
 
+FOCUS_HEADING_RE = re.compile(r"^##[ \t]+Focus[ \t]*#*[ \t]*$", re.M)
+
+
+def _has_focus(vault: Path) -> bool:
+    """True when the user's Career Hub.md exists and has a '## Focus' heading (outside code fences)."""
+    note = vault / "Career Hub.md"
+    if not note.is_file():
+        return False
+    text = note.read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", "", text, flags=re.M | re.S)
+    return bool(FOCUS_HEADING_RE.search(text))
+
+
 def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     captured, pending, excluded = classify(ctx.rows, ctx.settings)
     tier_words = {"dream": "⭐ dream", "boost": "▲ boost", "normal": "", "hold": "⏸ hold",
@@ -274,6 +287,9 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     # link the gallery only if the note exists: a wikilink to a missing note is a dead link in Obsidian
     has_gallery = (ctx.vault / "Template Gallery.md").is_file()
     lines = [footnote(ctx.jobs_hash), ""]
+    if _has_focus(ctx.vault):
+        # the user's own Focus section (Career Hub.md is user-owned); no embed when it can't resolve
+        lines += ["![[Career Hub#Focus]]", ""]
     lines += ["## Campaign status",
               "| Track | State |",
               "|---|---|",
@@ -314,7 +330,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     gallery_link = "[[Template Gallery]] · " if has_gallery else ""
     lines += ["", "## Hubs",
               f"[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · {gallery_link}[[Career Reference]] · "
-              "Companies index lives in each [[Career Hub#Apply]] workflow step.",
+              "[[Career Settings]] · [[Ingest Log]] · [[Jobs.base]]",
               ""]
     return "\n".join(lines) + "\n"
 

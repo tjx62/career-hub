@@ -1,34 +1,10 @@
 ---
 owner: user
 ---
-Your home for the job hunt. Everything links from here. Your data lives in this vault
-(one note per job under `Jobs/`); the repo tracks only the engine.
+Your own notes; the Dashboard shows them at its top. The engine never edits this note.
 
 ## Focus
 
-*Curated by you — the agent edits this section only on your explicit request. Edit freely below.*
-
-- Top targets: [your prioritized list — e.g. "Example Cloud Co staff sec-eng ($205–231K), Acme Rocket Works principal infra sec-eng (hand-write!)"]
+- Top targets: [your prioritized list, e.g. "Example Cloud Co staff sec-eng, Acme Rocket Works principal infra sec-eng"]
 - Next actions: [e.g. "ship LinkedIn profile", "first tailored batch: 2-3 ids", "user-decide calls: ids"]
-- On deck: [near-miss targets worth checking first]
-
-## Find
-
-New postings enter through alert emails and manual `career add`. See [[Find Jobs]].
-Live state: [[Career Dashboard]] · live pipeline table: [[Jobs.base]].
-
-## Track
-
-Pipeline: [[Jobs.base]] (one note per job) · ingest history: [[Ingest Log]] · per-employer notes:
-`Companies/<Employer>.md` (application records live in each note's managed block).
-Status moves: `career status J-xxx <state>` (matrix → tailored → applied → screen →
-interview → offer / closed / excluded / hold).
-
-## Apply
-
-The tailoring flow end-to-end: [[Apply Workflow]].
-
-## Reference
-
-How the system works, where data lands, engine commands: [[Career Reference]].
-Preferences (tiers, exclusions): [[Career Settings]] — the machine read this, never writes it.
+- Calls to make: [e.g. "ask a recruiter about the Example Cloud Co team", "follow up on J-003"]
