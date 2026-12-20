@@ -104,7 +104,8 @@ def main() -> int:
         remote = tmp / "private-remote.git"
         home.mkdir()
         gitcfg = tmp / "gitconfig"
-        gitcfg.write_text("")  # empty: no identity until the step that sets one
+        # no identity until the step that sets one; useConfigOnly stops git (macOS, Windows) deriving one from the account
+        gitcfg.write_text("[user]\n\tuseConfigOnly = true\n")
         shutil.copytree(REPO / "examples" / "vault", vault)   # doc: cp -r examples/vault "$HOME/Career"
         env = dict(os.environ)
         # Drop anything that could redirect git or the engine to a real repo or vault.
