@@ -18,12 +18,25 @@ UNVERIFIED = "unverified"
 def evidence_verdict(evidence_dir: Path, jid: str) -> str | None:
     """The verdict saved for ``jid`` (clean | flagged), or None when there is none or it is
     unreadable / not a recorded verdict (an absent or unverified scan never counts as clean)."""
-    f = Path(evidence_dir) / jid / "flags.json"
-    try:
-        verdict = json.loads(f.read_text(encoding="utf-8")).get("verdict")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return verdict if verdict in ("clean", "flagged") else None
+    found = None
+    # flags.json is the latest scan; verdict.json is the sticky record (a flagged scan survives a
+    # later clean rescan of the same posting before the note exists)
+    for name, key in (("flags.json", "verdict"), ("verdict.json", "jd_flag")):
+        try:
+            v = json.loads((Path(evidence_dir) / jid / name).read_text(encoding="utf-8")).get(key)
+        except (OSError, ValueError, AttributeError):
+            continue
+        if v in ("clean", "flagged"):
+            found = "flagged" if "flagged" in (found, v) else v
+    return found
+
+
+def save_sticky(evidence_dir: Path, jid: str, verdict: str, prior: str | None) -> None:
+    """Record the verdict beside the evidence, keeping an earlier flagged one."""
+    d = Path(evidence_dir) / jid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "verdict.json").write_text(json.dumps({"jd_flag": merge(prior, verdict)}) + "\n",
+                                    encoding="utf-8", newline="\n")
 
 
 def merge(current: str | None, verdict: str | None) -> str:
@@ -39,9 +52,11 @@ def pending_flag(evidence_dir: Path, jid: str) -> str:
     return merge(UNVERIFIED, evidence_verdict(evidence_dir, jid))
 
 
-def set_flag(vault: Path, jid: str, verdict: str, on_date: str | None = None) -> tuple[str, str]:
+def set_flag(vault: Path, jid: str, verdict: str, on_date: str | None = None,
+             touch: bool = False) -> tuple[str, str]:
     """Set ``jd_flag`` (and ``updated``) on the note for ``jid``. Returns (old, new).
-    Flagged is never downgraded. A no-op rewrites nothing. Raises tracker_ops.OpsError."""
+    Flagged is never downgraded. A no-op rewrites nothing, unless ``touch`` (an explicit scan
+    refreshes ``updated``). Raises tracker_ops.OpsError."""
     today = tracker_ops._today(on_date)
     seen: dict = {}
 
@@ -50,7 +65,7 @@ def set_flag(vault: Path, jid: str, verdict: str, on_date: str | None = None) ->
         seen["old"] = old if old in schema.JD_FLAG_ENUM else UNVERIFIED
         new = merge(old, verdict)
         seen["new"] = new
-        if old == new:
+        if old == new and not touch:
             return {}
         return {"jd_flag": new, "updated": today}
 

@@ -422,7 +422,7 @@ def _record_flag(args, ws, jid: str, verdict: str) -> None:
     if vault is None:
         return
     try:
-        old, new = jdflag.set_flag(vault, jid, verdict)
+        old, new = jdflag.set_flag(vault, jid, verdict, touch=True)
     except tracker_ops.OpsError as e:
         if "not found" in str(e):
             print(f"jd_flag: {jid} has no note yet; the verdict ({verdict}) is saved and `add` will apply it")
@@ -516,6 +516,7 @@ def cmd_check_jd(args) -> int:
                       "Use a workspace or vault outside it", file=sys.stderr)
                 return 2
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
+        prior = jdflag.evidence_verdict(ws.evidence_dir, args.jid) if args.jid else None
         (ev / ".").mkdir(parents=True, exist_ok=True)
         (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
          ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
@@ -538,6 +539,7 @@ def cmd_check_jd(args) -> int:
         print(f"evidence: {ev}", file=sys.stderr if args.json else sys.stdout)
         with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
             if args.jid:
+                jdflag.save_sticky(ws.evidence_dir, args.jid, rep.verdict, prior)
                 _record_flag(args, ws, args.jid, rep.verdict)
             backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
 

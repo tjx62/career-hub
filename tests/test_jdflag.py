@@ -1,6 +1,7 @@
 """CH-29: the check-jd verdict lives on the job note (jd_flag), carries over scan-before-add,
 backfills from saved evidence, never downgrades flagged, and gates compose."""
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -92,6 +93,21 @@ class JdFlagCliTests(unittest.TestCase):
         self.assertEqual(jid, nid)
         self.assertEqual(self.flag(jid)[0], "flagged")
         self.assertIn("hand-write", r.stdout)
+
+    def test_clean_rescan_before_add_keeps_the_flag(self):
+        nid = self.cli("next-id").stdout.strip()
+        self.cli("check-jd", "--file", str(CANARY), "--jid", nid, "--write")
+        self.cli("check-jd", "--file", str(self.clean), "--jid", nid, "--write")
+        self.assertEqual(self.flag(self.add()[0])[0], "flagged")
+
+    def test_repeat_scan_refreshes_updated(self):
+        jid, _ = self.add()
+        self.cli("check-jd", "--file", str(self.clean), "--jid", jid, "--write")
+        p = jobnote.build_index(self.vault / "Jobs").by_id(jid).path
+        p.write_text(re.sub(r"(?m)^updated: .*$", "updated: 2020-01-01", p.read_text("utf-8")),
+                     encoding="utf-8")
+        self.cli("check-jd", "--file", str(self.clean), "--jid", jid, "--write")
+        self.assertNotEqual(self.flag(jid)[1], "2020-01-01")
 
     def test_scan_before_add_clean_carries_over(self):
         nid = self.cli("next-id").stdout.strip()
