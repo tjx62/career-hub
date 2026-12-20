@@ -271,6 +271,8 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     captured, pending, excluded = classify(ctx.rows, ctx.settings)
     tier_words = {"dream": "⭐ dream", "boost": "▲ boost", "normal": "", "hold": "⏸ hold",
                   "avoid": "🚫 avoid", "never": "🚫 never"}
+    # link the gallery only if the note exists: a wikilink to a missing note is a dead link in Obsidian
+    has_gallery = (ctx.vault / "Template Gallery.md").is_file()
     lines = ["# Career Dashboard", footnote(ctx.jobs_hash), ""]
     lines += ["## Campaign status",
               "| Track | State |",
@@ -278,7 +280,8 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
               (f"| Pipeline | **{len(ctx.rows)} postings tracked** · {len(captured)} canonical captured · "
                f"{len(pending)} pending (comp-TBD / ATS hunt / aggregator-only) — live table in [[Jobs.base]] |"),
               "| Resume | see [[Apply Workflow]] — block bank + composer (compose/verify) |",
-              "| Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |",
+              *(["| Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |"]
+                if has_gallery else []),
               "| Alerts | see [[Find Jobs]] — alert setup and dedupe policy |",
               ""]
     eligible = [r for r in (captured + pending)
@@ -307,8 +310,9 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
     if hidden:
         names = ", ".join(sorted({r.company for r in hidden}))
         lines += ["", f"Excluded per settings/filters: {redact(names)}"]
+    gallery_link = "[[Template Gallery]] · " if has_gallery else ""
     lines += ["", "## Hubs",
-              "[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · [[Template Gallery]] · [[Career Reference]] · "
+              f"[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · {gallery_link}[[Career Reference]] · "
               "Companies index lives in each [[Career Hub#Apply]] workflow step.",
               ""]
     return "\n".join(lines) + "\n"

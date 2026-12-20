@@ -6,7 +6,6 @@
 |---|---|
 | Pipeline | **10 postings tracked** · 7 canonical captured · 1 pending (comp-TBD / ATS hunt / aggregator-only) — live table in [[Jobs.base]] |
 | Resume | see [[Apply Workflow]] — block bank + composer (compose/verify) |
-| Resume styles | see [[Template Gallery]] — 9 LaTeX template previews (demo content) |
 | Alerts | see [[Find Jobs]] — alert setup and dedupe policy |
 
 ## Pipeline
@@ -53,5 +52,5 @@
 Excluded per settings/filters: Consulting R Us
 
 ## Hubs
-[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · [[Template Gallery]] · [[Career Reference]] · Companies index lives in each [[Career Hub#Apply]] workflow step.
+[[Career Hub]] · [[Find Jobs]] · [[Apply Workflow]] · [[Career Reference]] · Companies index lives in each [[Career Hub#Apply]] workflow step.
 
