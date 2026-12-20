@@ -199,7 +199,7 @@ response, interview and offer rates, then one `DRY` line per Sankey SVG
 2. Replace the fiction in `Resume/resume-source.md` with your blocks.
 3. Edit the lane pick lists (`Resume/tailored/_cloud.md`, `_platform.md`) and re-run
    `compose` until the PDF reads right.
-4. Edit `Career Settings.md` (tiers, never-work-for) — a malformed file aborts the engine
+4. Edit `Career Settings.md` (tiers, never-work-for, queue pay order `queue_sort` and size `queue_size`) — a malformed file aborts the engine
    rather than ever resurfacing an excluded employer.
 5. Put your comp floor in `<state dir>/career.toml`, never in the vault:
 

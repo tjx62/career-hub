@@ -11,4 +11,6 @@ dream_companies:
 never_work_for: []
 tier_overrides:
   Broken Table Co: hold
+queue_sort: max      # max = top of posted range, mid = middle of the range, min = bottom (the guaranteed floor)
+queue_size: 15       # how many jobs the Dashboard queue shows (1-100)
 ```

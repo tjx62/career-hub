@@ -23,7 +23,9 @@ active (`python -m pip install -r requirements.txt` once).
    fixes that); exit 3 means STALE (a later sync fixes it); exit 1 or any error line means **stop and report**.
 4. Read `Career Settings.md` and the state dir's `career.toml`. If settings are missing or
    unreadable, stop: the engine refuses to run without them on purpose. Never edit either file.
-   - `Career Settings.md` (in the vault): `never_work_for`, `dream_companies`, `tier_overrides`.
+   - `Career Settings.md` (in the vault): `never_work_for`, `dream_companies`, `tier_overrides`, and the optional
+     `queue_sort` (`max`|`mid`|`min`: which end of the posted pay range ranks the Dashboard queue)
+     and `queue_size` (1..100, default 15). A bad value is a settings error, not a default.
    - `career.toml` (state dir, never in the vault): `[filters]` `comp_floor` (USD, in thousands)
      and `exclude_keywords`. If it is absent, ask the user for their rules instead of inventing any.
 
