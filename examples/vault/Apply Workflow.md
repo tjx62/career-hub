@@ -1,8 +1,6 @@
 ---
 owner: user
 ---
-# Apply Workflow
-
 One application = the same nine steps. The engine does the formatting; you do the judgment.
 
 1. **Open the JD on the employer ATS** (from [[Jobs.base]] or the [[Career Dashboard]]

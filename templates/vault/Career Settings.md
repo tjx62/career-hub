@@ -1,5 +1,5 @@
 ---
-last-edited: <date>
+last-edited: YYYY-MM-DD
 ---
 # Career Settings — pipeline preference layer
 

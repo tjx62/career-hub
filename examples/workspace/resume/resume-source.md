@@ -18,7 +18,7 @@ Tailor for a job:
 
 ## File format
 
-- `@section <name>   — groups content; `## Heading` lines are emitted by the composer.
+- `@section <name>` — groups content; `## Heading` lines are emitted by the composer.
 - `@role <name>` — human grouping for an employer; needs `<role>--hdr` + `<role>--date` blocks.
 - `@block <id> tags:a,b` — one rendered line; tags mark lane + theme so picks are easy to assemble.
 - Variant ids end `-c` (cloud) / `-p` (platform) where the two lanes word a line differently.

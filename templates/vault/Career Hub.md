@@ -1,8 +1,6 @@
 ---
 owner: user
 ---
-# Career Hub
-
 Your home for the job hunt. Everything links from here. Your data lives in this vault
 (one note per job under `Jobs/`); the repo tracks only the engine.
 
@@ -10,9 +8,9 @@ Your home for the job hunt. Everything links from here. Your data lives in this 
 
 *Curated by you — the agent edits this section only on your explicit request. Edit freely below.*
 
-- Top targets: <your prioritized list — e.g. "Example Cloud Co staff sec-eng ($205–231K), Acme Rocket Works principal infra sec-eng (hand-write!)">
-- Next actions: <e.g. "ship LinkedIn profile", "first tailored batch: <2-3 ids>", "user-decide calls: <ids>">
-- On deck: <near-miss targets worth checking first>
+- Top targets: [your prioritized list — e.g. "Example Cloud Co staff sec-eng ($205–231K), Acme Rocket Works principal infra sec-eng (hand-write!)"]
+- Next actions: [e.g. "ship LinkedIn profile", "first tailored batch: 2-3 ids", "user-decide calls: ids"]
+- On deck: [near-miss targets worth checking first]
 
 ## Find
 
