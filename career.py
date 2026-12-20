@@ -34,7 +34,7 @@ from engine import schema as schema_mod  # noqa: E402
 from engine import tracker as tracker_mod  # noqa: E402
 from engine import tracker_ops  # noqa: E402
 from engine import vault_sync as vs  # noqa: E402
-from engine.settings import parse_settings  # noqa: E402
+from engine.settings import SettingsError, parse_settings  # noqa: E402
 
 REPO = Path(__file__).resolve().parent
 TEMPLATES = REPO / "templates"
@@ -312,7 +312,11 @@ def cmd_check(args) -> int:
             print("vault: (not configured - set vault_dir in career.toml for hub sync)")
             return 0
         print(f"vault: {vault}")
-    s = parse_settings(vault / "Career Settings.md")
+    try:
+        s = parse_settings(vault / "Career Settings.md")
+    except SettingsError as e:
+        print(f"settings: ERROR {e}")
+        return 1
     print(f"settings: ok (dream={len(s.dream_companies)}, never={len(s.never_work_for)}, "
           f"overrides={len(s.tier_overrides)})")
     for name, hits in retired_terms_in_guides(vault):
@@ -790,7 +794,11 @@ def main(argv=None) -> int:
             pass
     ap = build_parser()
     args = ap.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except SettingsError as e:      # a bad Career Settings.md is a message, never a traceback (fail closed)
+        print(f"error: Career Settings.md: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
