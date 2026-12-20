@@ -208,7 +208,9 @@ response, interview and offer rates, then one `DRY` line per Sankey SVG
    comp_floor = 150
    ```
 6. Generate the dashboard: `python career.py sync-vault --write`, then open
-   `Career Dashboard.md` in Obsidian.
+   `Career Dashboard.md` in Obsidian. **Start at Career Dashboard**: it is the vault's home page
+   (pin it or set it as your startup note). `Career Hub.md` is only your own notes: fill in its
+   `## Focus` section and the Dashboard shows it at the top.
 
 ## 8 · Back it up (and sync your phone)
 
@@ -262,6 +264,11 @@ copied once when you create the vault and are yours from then on: the engine nev
 them. After a big upgrade, compare them with `templates/vault/` and port what you want (keep
 your own `Career Settings.md` YAML block). `career check` prints an `[info]` line when one of them
 still mentions retired terms (`tracker.md`, `--workspace`, `Job Pipeline`).
+
+**Career Hub is now just your notes.** The Dashboard is the home page, and its Hubs section is the
+one navigation list. In an older `Career Hub.md` you can delete the Find / Track / Apply / Reference
+link lists and keep your `## Focus` section: once it exists, the next sync embeds it at the top of
+the Dashboard. No `## Focus` heading, no embed.
 
 ### Coming from the old workspace layout?
 

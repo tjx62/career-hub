@@ -118,6 +118,36 @@ class VaultSyncTests(unittest.TestCase):
         for bad in ("@", users_path):
             self.assertNotIn(bad, out)
 
+    def test_dashboard_embeds_focus_only_when_it_exists(self):
+        hub = self.vault / "Career Hub.md"
+        embed = "![[Career Hub#Focus]]"
+        out = vs.render_dashboard(load(self.vault, self.state), set())
+        self.assertIn(embed, out)
+        self.assertLess(out.index(embed), out.index("## Campaign status"))
+        self.assertEqual(out.splitlines()[0], vs.footnote(self.ctx.jobs_hash))   # right after the footnote
+        hub.write_text("---\nowner: user\n---\n## Focused notes\n\n```\n## Focus\n```\n", encoding="utf-8")
+        self.assertNotIn(embed, vs.render_dashboard(load(self.vault, self.state), set()))
+        hub.unlink()
+        out = vs.render_dashboard(load(self.vault, self.state), set())
+        self.assertNotIn("![[Career Hub", out)
+        self.assertIn("[[Career Hub]]", out)             # the Hubs list still names it
+
+    def test_focus_detection_follows_checker_fence_rules(self):
+        hub = self.vault / "Career Hub.md"
+        cases = [("   ```\n## Focus\n```\n", False), ("```\n## Focus\n", False),
+                 ("````\n```\n````\n## Focus\n", True), ("~~~\n## Focus\n~~~\n", False),
+                 ("## Focus\n", True), ("## Focus ##\n", True)]
+        for body, want in cases:
+            with self.subTest(body=body):
+                hub.write_text("---\nowner: user\n---\n" + body, encoding="utf-8")
+                self.assertEqual(vs._has_focus(self.vault), want)
+
+    def test_dashboard_hubs_cover_old_hub_links(self):
+        out = vs.render_dashboard(self.ctx, set())
+        for link in ("Find Jobs", "Apply Workflow", "Career Reference", "Career Settings", "Ingest Log", "Jobs.base"):
+            self.assertIn(f"[[{link}]]", out)
+        self.assertNotIn("[[Career Hub#Apply]]", out)
+
     def test_dashboard_redacts_job_fields(self):
         note = next((self.vault / "Jobs").glob("J-007 *.md"))
         email = "who" + "@" + "leak.example"

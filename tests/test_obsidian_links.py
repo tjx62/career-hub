@@ -32,6 +32,14 @@ class CheckerUnitTests(unittest.TestCase):
                                 "| t |\n|---|\n| [[A\\|alias]] |\n"})
         self.assertEqual(col.check_vault(v), [])
 
+    def test_heading_embed_valid_only_if_heading_exists(self):
+        ok = self.vault({"Hub.md": "## Focus\n- x\n", "D.md": "![[Hub#Focus]]\n"})
+        self.assertEqual(col.check_vault(ok), [])
+        bad = self.vault({"Hub.md": "## Other\n", "D.md": "![[Hub#Focus]]\n"})
+        out = col.check_vault(bad)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("missing heading", out[0])
+
     def test_code_is_ignored_and_broken_found(self):
         v = self.vault({"A.md": "`[[nope]]`\n```\n[[nope2]]\n```\n~~~\n[[nope3]]\n~~~\n"
                                 "[[missing]] ![[gone.svg]] [[A#No Such]]\n"})
