@@ -272,6 +272,16 @@ class VaultSyncTests(unittest.TestCase):
         log = []
         self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0, log)
 
+    def test_user_comment_and_view_state_survive_repeated_syncs(self):
+        vs.sync(self.ctx, write=True, log=None)
+        base = self.vault / "Jobs" / "Jobs.base"
+        self._obsidian_rewrite(base, state=True)
+        base.write_text("# my note\n" + base.read_text("utf-8"), encoding="utf-8", newline="\n")
+        mine = base.read_bytes()
+        for _ in range(3):
+            vs.sync(self.ctx, write=True, log=None)
+            self.assertEqual(base.read_bytes(), mine)
+
     def test_second_sync_is_idempotent(self):
         vs.sync(self.ctx, write=True, log=None)
         vs.sync_companies(self.ctx, write=True, log=None)

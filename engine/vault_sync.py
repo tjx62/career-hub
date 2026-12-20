@@ -646,8 +646,9 @@ def base_equivalent(a: str, b: str) -> bool:
     return da is not None and da == _base_data(b)
 
 
-def _has_comment_lines(text: str) -> bool:
-    return any(l.lstrip().startswith("#") for l in text.splitlines())
+def _has_legacy_header(text: str) -> bool:
+    """The two-line comment header older versions wrote (only that, never a user's own comment)."""
+    return text.lstrip().startswith("# " + GENERATED_MARK)
 
 
 def target_hash(text: str) -> str:
@@ -684,7 +685,7 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
         prior = ledger.prior_hash(rel)
         if rel.endswith(".base") and before is not None:
             btext = before.decode("utf-8", "replace")
-            if base_equivalent(btext, rendered) and not (prior == current and _has_comment_lines(btext)):
+            if base_equivalent(btext, rendered) and not (prior == current and _has_legacy_header(btext)):
                 # Obsidian re-saved it (comments dropped, keys reordered, requoted, view state):
                 # same content, so keep their bytes. (A legacy copy still carrying the old header
                 # comments, untouched since our write, falls through and is rewritten comment-free.)
