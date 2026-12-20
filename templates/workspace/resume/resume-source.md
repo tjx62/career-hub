@@ -2,11 +2,11 @@
 
 **This is the only resume file you hand-edit.** Every bullet lives here once as a tagged
 block; the composer cherry-picks blocks per job. Fill this in from your completed
-`resume/intake.md`, then build your first lane pick list.
+`Resume/intake.md`, then build your first lane pick list.
 
 ## How to use
 
-    python career.py compose cloud        -> out/<stem>.docx/.pdf
+    python career.py compose cloud        -> Resume/out/<stem>.docx/.pdf
 
 ## File format
 
