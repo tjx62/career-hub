@@ -230,6 +230,109 @@ class VaultSyncTests(unittest.TestCase):
         self.assertTrue(any(l.startswith("SKIP Career Dashboard.md") for l in log2))
         self.assertIn("hand-edited", dash.read_text("utf-8"))  # untouched
 
+    @staticmethod
+    def _obsidian_pad(text: str) -> str:
+        """What Obsidian does on clicking into a table: aligned columns, widened separators."""
+        lines, out, i = text.split("\n"), [], 0
+        while i < len(lines):
+            if not lines[i].startswith("|"):
+                out.append(lines[i]); i += 1; continue
+            j = i
+            while j < len(lines) and lines[j].startswith("|"):
+                j += 1
+            rows = [[c.strip() for c in l.strip().strip("|").split(" | ")] for l in lines[i:j]]
+            n = max(len(r) for r in rows)
+            w = [max(len(r[k]) if k < len(r) else 0 for r in rows if not set(r[0]) <= set("-:")) for k in range(n)]
+            for r in rows:
+                sep = all(set(c) <= set("-:") and c for c in r)
+                cells = [(("-" * max(w[k], 3)) if sep else c.ljust(w[k])) for k, c in enumerate(r)]
+                out.append("| " + " | ".join(cells) + " |")
+            i = j
+        return "\n".join(out)
+
+    def test_obsidian_table_padding_is_not_a_hand_edit(self):
+        vs.sync(self.ctx, write=True, log=None)
+        dash = self.vault / "Career Dashboard.md"
+        original = dash.read_text("utf-8")
+        padded = self._obsidian_pad(original)
+        self.assertNotEqual(padded, original)
+        dash.write_text(padded.replace("\n", "\r\n") + "\n", encoding="utf-8", newline="")
+        log = []
+        self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0, log)
+        self.assertFalse(any(l.startswith("SKIP") for l in log), log)
+
+    def test_padded_then_data_change_regenerates(self):
+        vs.sync(self.ctx, write=True, log=None)
+        dash = self.vault / "Career Dashboard.md"
+        dash.write_text(self._obsidian_pad(dash.read_text("utf-8")), encoding="utf-8", newline="\n")
+        note = next((self.vault / "Jobs").glob("J-007 *.md"))
+        note.write_text(note.read_text("utf-8") + "\nmore prose\n", encoding="utf-8")
+        ctx2 = load(self.vault, self.state)
+        log = []
+        self.assertEqual(vs.sync(ctx2, write=True, log=log), 0, log)
+        self.assertTrue(any(l.startswith("WRITE Career Dashboard.md") for l in log), log)
+        self.assertIn(ctx2.jobs_hash[:12], dash.read_text("utf-8"))
+
+    def test_padded_table_with_one_changed_cell_is_skipped(self):
+        vs.sync(self.ctx, write=True, log=None)
+        dash = self.vault / "Career Dashboard.md"
+        padded = self._obsidian_pad(dash.read_text("utf-8"))
+        row = next(l for l in padded.split("\n") if l.startswith("|") and "---" not in l and l.count("|") > 2)
+        cell = next(c for c in row.split("|") if c.strip())
+        dash.write_text(padded.replace(row, row.replace(cell.strip(), cell.strip() + "X", 1), 1),
+                        encoding="utf-8", newline="\n")
+        log = []
+        self.assertEqual(vs.sync(self.ctx, write=True, log=log), 1)
+        self.assertTrue(any(l.startswith("SKIP Career Dashboard.md") for l in log), log)
+
+    def test_normalise_md_ignores_formatting_only(self):
+        a = "| A | B |\n|---|:--:|\n| x | y |\n"
+        b = "| A     | B  |\r\n| ----- | :-: |  \r\n| x     | y  |\r\n\r\n"
+        self.assertEqual(vs.normalise_md(a), vs.normalise_md(b))
+        self.assertNotEqual(vs.normalise_md(a), vs.normalise_md(a.replace("| y |", "| z |")))
+        self.assertNotEqual(vs.normalise_md(a), vs.normalise_md(a + "extra\n"))
+        self.assertNotEqual(vs.normalise_md("|:--|\n"), vs.normalise_md("|--:|\n"))
+        # data cells and code are content, not formatting
+        self.assertNotEqual(vs.normalise_md("| a | - |\n"), vs.normalise_md("| a | -- |\n"))
+        self.assertNotEqual(vs.normalise_md("| h | h |\n|---|---|\n| - | - |\n"),
+                            vs.normalise_md("| h | h |\n|---|---|\n| -- | - |\n"))
+        self.assertNotEqual(vs.normalise_md("| a | b |\n|---|---|\n"), vs.normalise_md("    | a | b |\n    |---|---|\n"))
+        self.assertNotEqual(vs.normalise_md("```\n* x\n```\n"), vs.normalise_md("```\n+ x\n```\n"))
+        self.assertNotEqual(vs.normalise_md("```\n| a |\n```\n"), vs.normalise_md("```\n|  a  |\n```\n"))
+
+    def test_padding_adopted_stays_stable_and_check_agrees(self):
+        vs.sync(self.ctx, write=True, log=None)
+        dash = self.vault / "Career Dashboard.md"
+        padded = self._obsidian_pad(dash.read_text("utf-8"))
+        dash.write_text(padded, encoding="utf-8", newline="\n")
+        led = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        self.assertFalse(led.hand_edited("Career Dashboard.md", dash.read_bytes()))
+        for _ in range(2):          # idempotent: never rewritten, never skipped
+            log = []
+            self.assertEqual(vs.sync(self.ctx, write=True, log=log), 0, log)
+            self.assertEqual(dash.read_text("utf-8"), padded)
+            self.assertFalse(any(l.startswith(("WRITE Career", "SKIP")) for l in log), log)
+        dash.write_text(padded.replace("| ", "| Z", 1), encoding="utf-8", newline="\n")
+        led = vs.Ledger(self.state / ".vault-sync.json", self.vault)
+        self.assertTrue(led.hand_edited("Career Dashboard.md", dash.read_bytes()))
+
+    def test_old_ledger_without_norm_is_seeded_on_unchanged_sync(self):
+        vs.sync(self.ctx, write=True, log=None)
+        lp = self.state / ".vault-sync.json"
+        data = json.loads(lp.read_text("utf-8"))
+        for sec in data["vaults"].values():
+            sec.pop("norm", None)
+        lp.write_text(json.dumps(data), encoding="utf-8")
+        vs.sync(self.ctx, write=True, log=None)          # untouched file: seeds the baseline
+        self.assertIn("Career Dashboard.md",
+                      vs.Ledger(lp, self.vault).section.get("norm", {}))
+        dash = self.vault / "Career Dashboard.md"
+        dash.write_text(self._obsidian_pad(dash.read_text("utf-8")), encoding="utf-8", newline="\n")
+        note = next((self.vault / "Jobs").glob("J-007 *.md"))
+        note.write_text(note.read_text("utf-8") + "\nmore prose\n", encoding="utf-8")
+        log = []
+        self.assertEqual(vs.sync(load(self.vault, self.state), write=True, log=log), 0, log)
+
     def test_hand_edited_jobs_base_is_kept(self):
         vs.sync(self.ctx, write=True, log=None)
         base = self.vault / "Jobs" / "Jobs.base"

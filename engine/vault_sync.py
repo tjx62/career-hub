@@ -619,8 +619,21 @@ class Ledger:
     def prior_hash(self, rel: str) -> str | None:
         return self.section.get("files", {}).get(rel)
 
-    def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False) -> None:
+    def prior_norm(self, rel: str) -> str | None:
+        return self.section.get("norm", {}).get(rel)
+
+    def hand_edited(self, rel: str, raw: bytes) -> bool:
+        """The file's bytes differ from what sync last wrote by more than formatting."""
+        if hashlib.sha256(raw).hexdigest() == self.prior_hash(rel):
+            return False
+        return not (rel.endswith(".md") and self.prior_norm(rel) is not None
+                    and norm_hash(raw.decode("utf-8", "replace")) == self.prior_norm(rel))
+
+    def record(self, rel: str, digest: str, jobs_hash: str, created: bool = False,
+               norm: str | None = None) -> None:
         self.section.setdefault("files", {})[rel] = digest
+        if norm is not None:     # hash of the formatting-normalised note (Markdown only)
+            self.section.setdefault("norm", {})[rel] = norm
         if created:     # sync made this file (it was absent): `migrate --undo` may remove it again
             self.section.setdefault("created", {})[rel] = True
         self.section["jobs_hash"] = jobs_hash
@@ -631,6 +644,7 @@ class Ledger:
     def forget(self, rel: str) -> None:
         self.section.get("files", {}).pop(rel, None)
         self.section.get("created", {}).pop(rel, None)
+        self.section.get("norm", {}).pop(rel, None)
 
     def record_company(self, rel: str, before: bytes, after: bytes) -> None:
         """A Companies note sync rewrote: keep the note as it was before the FIRST sync write of
@@ -658,6 +672,51 @@ _SYNCED_RE = re.compile(r"· synced \S+\*")
 
 def _untimed_text(text: str) -> str:
     return _SYNCED_RE.sub("· synced *", text.replace("\r\n", "\n"))
+
+
+_SEP_CELL = re.compile(r":?-+:?")
+_CELL_SPLIT = re.compile(r"(?<!\\)\|")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+_TABLE_ROW = re.compile(r"^ {0,3}\|")      # 4+ spaces of indent would be a code block
+
+
+def _norm_table_row(line: str, delimiter: bool) -> str:
+    cells = [c.strip() for c in _CELL_SPLIT.split(line.strip())]
+    inner = [c for c in cells[1:-1] if c] if len(cells) > 2 else []
+    if delimiter and inner and all(_SEP_CELL.fullmatch(c) for c in inner):
+        # the delimiter row (2nd row of a table) only: '| ------ |' -> '|---|', alignment colons kept
+        cells = [(":" if c.startswith(":") else "") + "---" + (":" if c.endswith(":") else "")
+                 if c else c for c in cells]
+    return "|".join(cells)
+
+
+def normalise_md(text: str) -> str:
+    """Formatting-only form of a generated note, for hand-edit detection. Obsidian re-serialises
+    on interaction: it pads table cells to aligned columns and widens the delimiter row's '---',
+    and may change line endings, trailing whitespace and the final newline. None of that is a
+    content change; a cell's text or an added line still differs. Fenced code is left as written.
+    (List markers and escaped pipes are deliberately not normalised: Obsidian keeps them as
+    written, and treating them as equal could hide a real edit.)"""
+    out, fenced, row_no = [], False, 0
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = line.rstrip()
+        if _FENCE.match(line):
+            fenced = not fenced
+            row_no = 0
+        elif not fenced and _TABLE_ROW.match(line):
+            row_no += 1
+            line = _norm_table_row(line, delimiter=(row_no == 2))
+        else:
+            row_no = 0
+        out.append(line)
+    return "\n".join(out).strip("\n") + "\n"
+
+
+def norm_hash(text: str) -> str:
+    """Hash of the normalised note, ignoring the 'synced <time>' stamp."""
+    return hashlib.sha256(normalise_md(_untimed_text(text)).encode("utf-8")).hexdigest()
 
 
 def _untimed(f: Path) -> str | None:
@@ -751,7 +810,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
             # identical to what we would write apart from the "synced <time>" stamp: another machine
             # (or an earlier run without our ledger) wrote it; adopt it instead of calling it an edit
             if write:
-                ledger.record(rel, current, context.jobs_hash)
+                ledger.record(rel, current, context.jobs_hash,
+                              norm=norm_hash(rendered) if rel.endswith(".md") else None)
             log.append(f"OK   {rel}: unchanged")
             continue
         if rel in USER_TUNABLE and prior is None and current is not None and current != target_hash(rendered):
@@ -768,10 +828,29 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                        "move it aside (or delete it) to let sync write the generated version")
             skipped += 1
             continue
+        if prior and current is not None and current != prior and rel.endswith(".md"):
+            # raw hash differs: is it only Obsidian's re-padding/reformatting?
+            nd = norm_hash(before.decode("utf-8", "replace"))
+            if nd == norm_hash(rendered):
+                # formatting-only difference from what we would write: keep their bytes
+                if write:
+                    ledger.record(rel, current, context.jobs_hash, norm=nd)
+                log.append(f"OK   {rel}: unchanged (formatting only)")
+                continue
+            if nd == ledger.prior_norm(rel):
+                prior = current      # same content we last wrote, only reformatted: regenerate below
         if prior and current is not None and current != prior:
             log.append(f"SKIP {rel}: hand-edited since last sync (hash differs from ledger) — "
                        "resolve by hand, then delete its ledger entry")
             skipped += 1
+            continue
+        if (current is not None and prior == current and rel.endswith(".md")
+                and norm_hash(before.decode("utf-8", "replace")) == norm_hash(rendered)):
+            # same content as we would write (maybe Obsidian-formatted, adopted earlier): keep the bytes,
+            # and seed the formatting baseline an older ledger lacks
+            if write and ledger.prior_norm(rel) is None:
+                ledger.record(rel, current, context.jobs_hash, norm=norm_hash(rendered))
+            log.append(f"OK   {rel}: unchanged")
             continue
         if current is not None and prior == current and _untimed(f) == _untimed_text(rendered):
             log.append(f"OK   {rel}: unchanged")      # only the 'synced <time>' stamp would differ
@@ -789,7 +868,8 @@ def sync(context: SyncContext, write: bool = False, log: list[str] | None = None
                 log.append(f"SKIP {rel}: changed while syncing; run sync-vault again")
                 skipped += 1
                 continue
-            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash, created=before is None)
+            ledger.record(rel, hashlib.sha256(data).hexdigest(), context.jobs_hash, created=before is None,
+                          norm=norm_hash(rendered) if rel.endswith(".md") else None)
             log.append(f"WRITE {rel}")
         else:
             state = "new" if current is None else (
@@ -851,7 +931,8 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             log.append(f"SKIP Companies/{note.name}: {exc}")
             skipped += 1
             continue
-        if new_text == text or what.endswith("(skipped)"):
+        if (new_text == text or what.endswith("(skipped)")
+                or normalise_md(new_text) == normalise_md(text)):     # Obsidian re-padding is not a change
             log.append(f"OK   Companies/{note.name}: {what or 'already current'}")
             continue
         if write:
