@@ -215,7 +215,8 @@ class VaultRunTests(unittest.TestCase):
                 self.assertIn(n.fields["live"], schema.LIVE_ENUM)
                 self.assertTrue(schema.valid_date(n.fields["live_checked"]))
                 rest = {k: v for k, v in n.fields.items() if k not in ("live", "live_checked")}
-                self.assertEqual(rest, old.fields)               # status/outcome/next/updated untouched
+                was = {k: v for k, v in old.fields.items() if k not in ("live", "live_checked")}
+                self.assertEqual(rest, was)                      # status/outcome/next/updated untouched
                 self.assertEqual(schema.validate(n.fields), [])
             else:
                 self.assertEqual(n.raw, old.raw)                 # closed note not touched at all

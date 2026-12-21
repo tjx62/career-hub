@@ -134,6 +134,8 @@ class Job:
     closed: str = ""
     next: str = ""
     jd_flag: str = ""
+    live: str = ""               # check-live verdict: open | gone | unknown ("" = never checked)
+    live_checked: str = ""
     found_estimated: bool = False    # `found` was guessed (migrate), not recorded
     stem: str = ""          # note file name without .md: the wikilink target
 
@@ -178,6 +180,7 @@ def job_from_fields(f: dict, stem: str = "") -> Job:
                sightings=tuple(f.get("sightings") or ()), status=t("status").strip().lower(),
                reached=t("reached"), outcome=t("outcome"), found=t("found"), applied=t("applied"),
                updated=t("updated"), closed=t("closed"), next=t("next"), jd_flag=t("jd_flag"),
+               live=t("live").strip().lower(), live_checked=t("live_checked"),
                found_estimated=f.get("found_estimated") is True, stem=stem)
 
 
@@ -323,8 +326,11 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
                 if has_gallery else []),
               "| Alerts | see [[Find Jobs]] — alert setup and dedupe policy |",
               ""]
+    # check-live found these postings gone: they leave the queue (their slots go to live jobs) and are
+    # listed below for the person to close; `unknown` / never-checked jobs stay as they were
+    gone = [r for r in (captured + pending) if r.live == "gone"]
     eligible = [r for r in (captured + pending)
-                if ctx.settings.tier(r.company) not in ("avoid", "never")]
+                if ctx.settings.tier(r.company) not in ("avoid", "never") and r.live != "gone"]
     # one ordering for the whole queue (tier, then comp): a dream employer with comp "TBD" must not
     # fall behind fifteen ordinary captured jobs and vanish from the top 15
     how = ctx.settings.queue_sort
@@ -353,6 +359,15 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
         comp = esc(r.comp) or "TBD"
         lines.append(f"| {r.link} | {_company_link(r, note_names)} | {esc(r.role)} | {comp} | "
                      f"{tag} | {esc(status)} | {next_cell} |")
+    if gone:
+        lines += ["", "## Possibly closed",
+                  "`check-live` found these postings gone. It never closes a job: close one yourself with the "
+                  "command (pick the outcome that fits), or leave it.", "",
+                  "| ID | Company | Role | Checked | Close it |",
+                  "|---|---|---|---|---|"]
+        for r in sorted(gone, key=lambda r: r.number):
+            lines.append(f"| {r.link} | {_company_link(r, note_names)} | {esc(r.role)} | "
+                         f"{esc(r.live_checked) or '?'} | `python career.py outcome {r.id} not-selected` |")
     # closed jobs just ended (see the Closed view); only settings/filter exclusions are listed
     hidden = [r for r in excluded if r.status == "excluded" or ctx.settings.tier(r.company) == "never"]
     if hidden:

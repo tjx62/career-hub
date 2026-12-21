@@ -15,6 +15,8 @@ updated: 2026-12-01
 next: liveness recheck
 source: manual
 jd_flag: clean
+live: gone
+live_checked: 2026-12-18
 aliases: [J-022]
 tags: [job]
 ---

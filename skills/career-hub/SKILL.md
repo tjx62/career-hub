@@ -110,6 +110,10 @@ first applied and closed dates.
 `python career.py outcome <J-id> not-selected|ghosted|withdrew|accepted|declined` ends a job
 (it also closes the job; `accepted`/`declined` need `offer` first). `--clear` only blanks the
 outcome; reopening a job takes a `status` move.
+`python career.py check-live --home <vault>` (dry-run), then `--write` (or `--jid J-xxx`), records `live`
+(`open|gone|unknown`; absent = never checked) and `live_checked` on each job note. A `gone` job drops out
+of the dashboard's Application queue and is listed under **Possibly closed** with its close command.
+`check-live` never closes a job; show the person the list and close only on their say-so, via `outcome`.
 Ask before closing a posting just because its page looks dead; record the dead link and let the
 user decide. Only move a status on the user's say-so or on facts they gave you.
 

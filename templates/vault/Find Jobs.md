@@ -39,8 +39,20 @@ owner: user
 
 ## Liveness check
 
-Re-open the ATS URL **the day you tailor**. Aggregators cache stale boards; deadlines pass
-while listings still look live.
+Aggregators cache stale boards; deadlines pass while listings still look live. Let the engine
+re-check the employer ATS pages for you:
+
+```
+python career.py check-live --home <vault>                 # dry-run: shows what it would record
+python career.py check-live --home <vault> --write         # records live / live_checked on each job note
+python career.py check-live --home <vault> --jid J-xxx --write   # one job
+```
+
+`live` is `open`, `gone` or `unknown` (no field = never checked); `live_checked` is the date.
+Jobs marked `gone` leave the Application queue on [[Career Dashboard]] and appear under
+**Possibly closed**, with the command to close each one. `check-live` **never closes a job**:
+closing is your call, through `python career.py outcome J-xxx <value>`. Still re-open the ATS
+page yourself the day you tailor.
 
 ## Cadence
 
