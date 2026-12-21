@@ -50,7 +50,7 @@
 | [[J-007 Broken Table Co - Security Engineer\|J-007]] | Broken Table Co | Security Engineer | TBD | ⏸ hold | matrix | verify comp floor |
 
 ## Possibly closed
-`check-live` found these postings gone. It never closes a job: close one yourself with the command (pick the outcome that fits), or leave it.
+`check-live` found these postings gone. Close one yourself with the command (pick the outcome that fits), or leave it. `check-live --close-gone` closes only pre-apply jobs confirmed gone twice; applied ones stay here for you; `live_pin: keep` stops it for a job.
 
 | ID | Company | Role | Checked | Close it |
 |---|---|---|---|---|

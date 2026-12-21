@@ -113,7 +113,15 @@ outcome; reopening a job takes a `status` move.
 `python career.py check-live --home <vault>` (dry-run), then `--write` (or `--jid J-xxx`), records `live`
 (`open|gone|unknown`; absent = never checked) and `live_checked` on each job note. A `gone` job drops out
 of the dashboard's Application queue and is listed under **Possibly closed** with its close command.
-`check-live` never closes a job; show the person the list and close only on their say-so, via `outcome`.
+Without `--close-gone`, `check-live` never closes a job: show the person the list and close only on
+their say-so, via `outcome`. `--write --close-gone` (dry-run first, without `--write`) closes a job
+only when all of these hold, else it stays `gone` under Possibly closed: Greenhouse/Lever per-job 404
+(never Ashby/Workday/other hosts/errors); the board's list answered 200, non-empty, without the id in
+the same run; not a mass event (over half of a board's open jobs, at least 3, gone at once closes
+none of them); `gone` also at an earlier check at least 20 h before (an `open` resets it); status
+`matrix`/`tailored` only (applied-or-later and `hold` never); no `live_pin: keep` on the note. The
+close is status `closed` with no outcome and a `next:` giving the reopen command
+(`python career.py status J-### <previous status>`); a reopened job is never auto-closed again.
 Ask before closing a posting just because its page looks dead; record the dead link and let the
 user decide. Only move a status on the user's say-so or on facts they gave you.
 

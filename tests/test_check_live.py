@@ -1,4 +1,5 @@
-"""CH-32: check-live reports whether tracked postings are still open; fail safe, never closes a job."""
+"""CH-32/CH-37: check-live reports whether tracked postings are still open (fail safe); closes only
+with --write --close-gone, behind guardrails."""
 import io
 import json
 import os
@@ -6,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -14,7 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import career  # noqa: E402
-from engine import jobnote, live_check, paths, schema  # noqa: E402
+from engine import jobnote, live_check, paths, schema, tracker_ops  # noqa: E402
 from engine.live_check import FetchError, classify  # noqa: E402
 
 ASHBY_LIST = json.dumps({"jobs": [{"id": "aaaa-1111"}, {"id": "bbbb-2222"}]}).encode()
@@ -127,7 +129,7 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(classify("https://boards.greenhouse.io:99999/a/jobs/1").kind, "")
 
 
-class VaultRunTests(unittest.TestCase):
+class VaultBase(unittest.TestCase):
     def setUp(self):
         self._t = tempfile.TemporaryDirectory()
         self.addCleanup(self._t.cleanup)
@@ -166,6 +168,8 @@ class VaultRunTests(unittest.TestCase):
             rc = career.main(["check-live", *argv, "--home", str(self.vault)])
         return rc, out.getvalue(), err.getvalue()
 
+
+class VaultRunTests(VaultBase):
     def test_verdicts_and_skips(self):
         rows, skipped = live_check.run(self.vault / "Jobs" / "..", fetch=self.fetch)
         got = {r.jid: r.live for r in rows}
@@ -248,6 +252,262 @@ class VaultRunTests(unittest.TestCase):
                                          "status": "matrix", "live": "maybe"}))
         self.assertTrue(schema.validate({"schema": 1, "id": "J-001", "company": "a", "role": "b",
                                          "status": "matrix", "live_checked": "2026-13-01"}))
+
+
+GH_BOARD = json.dumps({"jobs": [{"id": 111}, {"id": 500}]}).encode()
+LEVER_BOARD = json.dumps([{"id": "abc-123"}]).encode()
+
+
+class CloseGoneTests(VaultBase):
+    GH_LIST = "boards-api.greenhouse.io/v1/boards/fixco/jobs"
+
+    def setUp(self):
+        super().setUp()
+        self.over = {}                      # url suffix/substring -> callable(url) or (status, body)
+        base = self.fetch
+
+        def fetch(url):
+            for k, v in self.over.items():
+                if url.endswith(k):
+                    self.calls.append(url)
+                    if isinstance(v, Exception):
+                        raise v
+                    return v(url) if callable(v) else v
+            if url.endswith("/v1/boards/fixco/jobs"):
+                self.calls.append(url)
+                return 200, GH_BOARD
+            if url.endswith("/v0/postings/fixlever"):
+                self.calls.append(url)
+                return 200, LEVER_BOARD
+            return base(url)
+        self.fetch = fetch
+        self.home = paths.find_home(None, str(self.vault))
+        self.sp = live_check.state_path(self.home.evidence_dir)
+
+    def seed(self, hours=25, *jids):
+        st = {}
+        for j in jids:
+            ts = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime(live_check.STAMP)
+            st[j] = {"live": "gone", "checked": "2026-01-01", "reason": "x", "ats": "x", "first_gone": ts}
+        self.sp.parent.mkdir(parents=True, exist_ok=True)
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+
+    def status(self, jid):
+        return self.notes()[jid].fields["status"]
+
+    def close_run(self, *extra):
+        return self.cli("--write", "--close-gone", *extra)
+
+    def assertHeld(self, jid, guardrail, text=""):
+        rc, out, err = self.close_run()
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.status(jid), "tailored")
+        line = next(ln for ln in out.splitlines() if ln.startswith(f"held back {jid} "))
+        self.assertIn(f"[{guardrail}]", line)
+        self.assertIn(text, line)
+        return out
+
+    def test_closes_after_two_sightings_20h_apart(self):
+        self.seed(25, "J-002", "J-006")
+        before = self.notes()
+        rc, out, err = self.close_run()
+        self.assertEqual(rc, 0, out + err)
+        today = __import__("datetime").date.today().isoformat()
+        for jid in ("J-002", "J-006"):
+            f = self.notes()[jid].fields
+            self.assertEqual((f["status"], f["closed"], f["updated"]), ("closed", today, today))
+            self.assertNotIn("outcome", f)
+            self.assertEqual(f["next"], f"auto-closed {today}: posting gone (check-live, confirmed twice); "
+                                        f"reopen with: python career.py status {jid} tailored")
+            self.assertEqual(schema.validate(f), [])
+            keep = ("status", "closed", "updated", "next", "live", "live_checked", "reached")
+            self.assertEqual({k: v for k, v in f.items() if k not in keep},
+                             {k: v for k, v in before[jid].fields.items() if k not in keep})
+            self.assertIn(f"closed {jid} (was tailored); reopen: python career.py status {jid} tailored --home", out)
+        self.assertIn("closed now 2", out)
+        for jid in ("J-001", "J-003", "J-004", "J-005"):             # open / ashby: untouched status
+            self.assertEqual(self.status(jid), "tailored")
+        st = json.loads(self.sp.read_text("utf-8"))
+        self.assertEqual(st["J-002"]["closed_from"], "tailored")
+        # reopened by the person: never auto-closed again, even though the posting is still gone
+        tracker_ops.set_status(self.vault, "J-002", "tailored")
+        self.assertEqual(self.close_run()[0], 0)
+        self.assertEqual(self.status("J-002"), "tailored")
+        self.assertIn("[reopened]", self.close_run()[1])
+
+    def test_dry_run_would_close_writes_nothing(self):
+        self.seed(25, "J-002")
+        before = self.raw()
+        rc, out, _ = self.cli("--close-gone")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.raw(), before)
+        self.assertIn("would close J-002", out)
+        self.assertIn("would close 1", out)
+        self.assertIn("held back J-004 [signal]", out)
+        d = json.loads(self.cli("--close-gone", "--json")[1])
+        self.assertEqual(d["close_gone"]["would_close"], ["J-002"])
+
+    def test_no_close_gone_flag_never_changes_status(self):
+        self.seed(25, "J-002", "J-006")
+        before = {j: n.fields["status"] for j, n in self.notes().items()}
+        self.assertEqual(self.cli("--write")[0], 0)
+        self.assertEqual(self.cli()[0], 0)
+        self.assertEqual({j: n.fields["status"] for j, n in self.notes().items()}, before)
+
+    def test_first_sighting_then_under_20h(self):
+        out = self.assertHeld("J-002", "history", "first sighting")
+        self.assertIn("gone but held back", out)
+        self.assertIn("first_gone", json.loads(self.sp.read_text("utf-8"))["J-002"])
+        self.assertHeld("J-002", "history", "needs 20h")                 # immediately again
+        self.seed(19, "J-002")
+        self.assertHeld("J-002", "history", "19.")
+
+    def test_ashby_list_absence_never_closes(self):
+        self.seed(25, "J-004")
+        self.assertHeld("J-004", "signal")
+
+    def test_errors_never_close(self):
+        self.seed(25, "J-002")
+        for ans in (FetchError("HTTP 503"), FetchError("HTTP 429"), FetchError("timed out"), (500, b"")):
+            self.over = {"/jobs/222": ans}
+            rc, out, _ = self.close_run()
+            self.assertEqual(self.status("J-002"), "tailored", ans)
+            self.assertEqual(self.notes()["J-002"].fields["live"], "unknown")
+            self.assertNotIn("held back J-002", out)               # unknown is not gone at all
+
+    def test_board_not_alive_never_closes(self):
+        self.seed(25, "J-002")
+        for ans, text in (((404, b""), "unreachable/moved"), ((200, b'{"jobs": []}'), "unreachable/moved"),
+                          ((200, b"<html>"), "unreachable/moved"), (FetchError("HTTP 503"), "unreachable/moved"),
+                          ((200, json.dumps({"jobs": [{"id": 222}]}).encode()), "still on the board")):
+            self.over = {self.GH_LIST: ans}
+            self.seed(25, "J-002")
+            self.assertHeld("J-002", "board", text)
+        self.seed(25, "J-006")
+        self.over = {"/v0/postings/fixlever": (200, b"[]")}
+        self.assertHeld("J-006", "board", "unreachable/moved")
+
+    def test_mass_event_closes_none_of_that_board(self):
+        for jid, n in (("J-001", 223), ("J-024", 224)):
+            f = next((self.vault / "Jobs").glob(f"{jid} *.md"))
+            jobnote.update_note(f, {"url": f"https://boards.greenhouse.io/fixco/jobs/{n}"})
+        self.over = {"/jobs/223": (404, b""), "/jobs/224": (404, b"")}
+        self.seed(25, "J-001", "J-002", "J-024", "J-006")
+        out = self.assertHeld("J-002", "mass", "3 of 3")
+        self.assertIn("migration", out)
+        self.assertEqual(self.status("J-001"), "tailored")
+        self.assertEqual(self.status("J-006"), "closed")             # other board unaffected
+
+    def test_applied_or_later_and_hold_never_close(self):
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        for st in ("applied", "interview", "hold"):
+            jobnote.update_note(f, {"status": st})
+            self.seed(25, "J-002")
+            self.assertEqual(self.close_run()[0], 0)
+            self.assertEqual(self.status("J-002"), st)
+            self.assertIn(f"held back J-002 [status]", self.close_run()[1])
+
+    def test_live_pin_keep_never_closes(self):
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"live_pin": "keep"})
+        self.assertEqual(schema.validate(self.notes()["J-002"].fields), [])
+        self.seed(25, "J-002")
+        self.assertHeld("J-002", "pin")
+        self.assertTrue(schema.validate({"schema": 1, "id": "J-001", "company": "a", "role": "b",
+                                         "status": "matrix", "live_pin": "yes"}))
+
+    def test_open_result_resets_the_streak(self):
+        self.seed(25, "J-002")
+        self.over = {"/jobs/222": (200, json.dumps({"id": 222}).encode())}
+        self.assertEqual(self.close_run()[0], 0)
+        self.assertEqual(self.notes()["J-002"].fields["live"], "open")
+        self.assertNotIn("first_gone", json.loads(self.sp.read_text("utf-8"))["J-002"])
+        self.over = {}
+        self.assertHeld("J-002", "history", "first sighting")
+
+    def test_close_gone_refuses_jid(self):
+        self.assertEqual(self.cli("--close-gone", "--jid", "J-002")[0], 2)
+
+    def test_note_changed_during_check_is_not_closed(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        self.assertTrue(dec["J-002"].close)
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"status": "applied"})
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+        self.assertEqual(self.status("J-002"), "applied")
+
+    def test_history_from_another_posting_url_is_ignored(self):
+        self.seed(25, "J-002")
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"]["url"] = "https://boards.greenhouse.io/fixco/jobs/999"      # recorded for an older URL
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        self.assertHeld("J-002", "history", "first sighting")
+
+    def test_mass_event_is_per_board_endpoint_not_per_slug(self):
+        def row(jid, host, live, i):
+            return live_check.Row(jid, "c", "r", "lever", live, "x", f"u{i}", status="tailored", board="lever/s",
+                                  board_url=f"https://{host}/v0/postings/s", ident=f"i{i}", definite=True)
+        rows = [row(f"J-00{i}", "api.eu.lever.co", "gone", i) for i in (1, 2, 3)]
+        rows += [row(f"J-01{i}", "api.lever.co", "open", i + 10) for i in (1, 2, 3)]
+        ts = (datetime.now(timezone.utc) - timedelta(hours=30)).strftime(live_check.STAMP)
+        state = {r.jid: {"url": r.url, "first_gone": ts, "live": "gone"} for r in rows}
+        dec = live_check.decide_closes(rows, state, lambda u: (200, b'[{"id": "zz"}]'))
+        self.assertEqual({d.guardrail for d in dec.values()}, {"mass"})
+        self.assertEqual(len(dec), 3)
+
+    def test_close_revalidates_history_after_a_parallel_open(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        self.assertTrue(dec["J-002"].close)
+        self.sp.write_text(json.dumps({"J-002": {"live": "open"}}), encoding="utf-8")
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+
+    def test_failed_close_does_not_restore_stale_history_and_respects_reopen_marker(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        url = next(r.url for r in rows if r.jid == "J-002")
+        # a parallel run saw it open again: refused, and the open stays recorded afterwards
+        self.sp.write_text(json.dumps({"J-002": {"live": "open", "url": url}}), encoding="utf-8")
+        self.assertEqual(live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)[0], [])
+        self.assertEqual(json.loads(self.sp.read_text("utf-8"))["J-002"]["live"], "open")
+        # a parallel run already auto-closed and the person reopened it: not closed again
+        self.seed(25, "J-002")
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"].update({"url": url, "auto_closed": "2026-01-01T00:00:00Z"})
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        self.assertEqual(live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)[0], [])
+        self.assertEqual(self.status("J-002"), "tailored")
+
+    def test_stale_run_cannot_overwrite_marker_or_close_after_state_change(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        url = next(r.url for r in rows if r.jid == "J-002")
+        # another run auto-closed and the person reopened: its marker must survive this stale run
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"].update({"url": url, "auto_closed": "2026-01-01T00:00:00Z", "closed_from": "tailored"})
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+        self.assertEqual(json.loads(self.sp.read_text("utf-8"))["J-002"]["auto_closed"], "2026-01-01T00:00:00Z")
+        self.assertEqual(self.status("J-002"), "tailored")
+        # a state change landing between the history check and the note write rolls the marker back
+        self.seed(25, "J-002")
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"]["url"] = url
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"live": "open"})            # note flipped by a parallel run before the write
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+        self.assertNotIn("auto_closed", json.loads(self.sp.read_text("utf-8"))["J-002"])
+        self.assertEqual(self.status("J-002"), "tailored")
 
 
 if __name__ == "__main__":

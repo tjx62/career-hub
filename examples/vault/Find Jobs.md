@@ -46,13 +46,33 @@ re-check the employer ATS pages for you:
 python career.py check-live --home <vault>                 # dry-run: shows what it would record
 python career.py check-live --home <vault> --write         # records live / live_checked on each job note
 python career.py check-live --home <vault> --jid J-xxx --write   # one job
+python career.py check-live --home <vault> --close-gone            # dry-run: "would close" / "held back" lines
+python career.py check-live --home <vault> --write --close-gone    # also auto-close confirmed-gone jobs
 ```
 
 `live` is `open`, `gone` or `unknown` (no field = never checked); `live_checked` is the date.
 Jobs marked `gone` leave the Application queue on [[Career Dashboard]] and appear under
-**Possibly closed**, with the command to close each one. `check-live` **never closes a job**:
-closing is your call, through `python career.py outcome J-xxx <value>`. Still re-open the ATS
-page yourself the day you tailor.
+**Possibly closed**, with the command to close each one. Without `--close-gone`, `check-live`
+**never closes a job**: closing is your call, through `python career.py outcome J-xxx <value>`.
+
+With `--write --close-gone` a job is closed automatically (status `closed`, no outcome, `next:`
+says why and how to reopen) only when **all** of these hold; otherwise it stays `live: gone`
+under **Possibly closed**:
+
+1. Greenhouse or Lever's per-job address answered a clean 404 (Ashby, Workday, other hosts and
+   every error, 5xx, 429 or timeout never close).
+2. In the same run the board's job list answered, was readable, had jobs, and lacks this one
+   (a missing board means the company moved or renamed it).
+3. Not a mass event: if more than half of a board's tracked open jobs (and at least 3) are gone
+   in one run, none of that board's jobs close.
+4. Confirmed twice: also `gone` on an earlier check at least 20 hours before (first sighting only
+   marks `gone`; any `open` result resets the clock).
+5. Still before applying (`matrix` / `tailored`): applied-or-later and `hold` jobs never close.
+6. Not pinned: put `live_pin: keep` in the note's front matter to stop a false positive for good.
+
+To undo an auto-close run the command in the job's `next:` (`python career.py status J-xxx
+<previous status>`); a reopened job is never auto-closed again. Still re-open the ATS page
+yourself the day you tailor.
 
 ## Cadence
 
