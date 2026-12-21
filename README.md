@@ -92,7 +92,9 @@ emails, job lists); the fictional example vault reproduces nearly everything.
 | `report` | KPI row + Pipeline Sankey SVGs for 30d/90d/all (dry-run by default) |
 | `backup` | commit the vault's git repo and push to its private remote; `--init` creates the repo + allowlist `.gitignore`; never force-pushes |
 | `migrate --from <old workspace> --to <vault>` | one-off: old tracker table → job notes (dry-run by default; `--write`; `--undo <ts>`) |
+| `check-live [--jid J-xxx] [--write]` | re-check each open job's employer ATS page; records `live: open/gone/unknown` + `live_checked` on the note (dry-run by default). Never closes a job: `gone` ones appear under "Possibly closed" on the dashboard and leave the queue; you close them with `outcome` |
 | `check-jd`, `render-latex` | posting hygiene firewall; styled LaTeX resume |
+| `check-live` | are tracked postings still open? sets `live:` / `live_checked:` on job notes; never closes a job (dry-run by default) |
 
 Home resolution (`engine/paths.py`): `--home`, else `$CAREER_VAULT`, else walk up from the CWD
 for a vault (a folder with a hidden `.career/`). In a vault, resume files live in

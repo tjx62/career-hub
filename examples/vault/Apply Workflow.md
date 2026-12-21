@@ -4,7 +4,9 @@ owner: user
 One application = the same nine steps. The engine does the formatting; you do the judgment.
 
 1. **Open the JD on the employer ATS** (from [[Jobs.base]] or the [[Career Dashboard]]
-   queue) and **re-verify liveness** the same day.
+   queue) and **re-verify liveness** the same day (`python career.py check-live --home <vault> --jid J-xxx --write`
+   records it; postings it finds gone show under **Possibly closed** on the dashboard, and only you close them
+   with `outcome`).
 2. *(optional)* Write what you learn from the JD in the job's own note (`Jobs/J-xxx …md`,
    below the properties). JD evidence captured by `check-jd` stays in local machine state.
 3. **Copy the tailoring template** and write the pick list:

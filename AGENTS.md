@@ -13,3 +13,5 @@
   no denylist means the commit is blocked.
 - `.gitignore` is deny-by-default: allowlist new top-level paths deliberately.
 - Never commit absolute local paths, emails (except example.com) or phone numbers.
+- `scripts/prepublish_scan.py` needs `gitleaks` on PATH. If the denylist lives outside the default
+  profile dir, set `CAREER_DENY=<denylist path>` for the pre-commit hook.
