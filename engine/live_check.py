@@ -324,11 +324,12 @@ def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None
     old = load_state(evidence_dir)
     for r in written:
         prev = old.get(r.jid) if isinstance(old.get(r.jid), dict) else {}
-        ent = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats}
+        ent = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats, "url": r.url}
+        kept = prev.get("first_gone") if prev.get("url") in (None, r.url) else None   # new URL = new posting
         if r.live == "gone":
-            ent["first_gone"] = prev.get("first_gone") or stamp
-        elif r.live == "unknown" and prev.get("first_gone"):
-            ent["first_gone"] = prev["first_gone"]
+            ent["first_gone"] = kept or stamp
+        elif r.live == "unknown" and kept:
+            ent["first_gone"] = kept
         if prev.get("auto_closed"):
             ent["auto_closed"] = prev["auto_closed"]
             ent["closed_from"] = prev.get("closed_from", "")
@@ -381,6 +382,12 @@ def _hours_since(stamp, now: datetime) -> float | None:
         return None
 
 
+def _entry(state: dict, r: Row) -> dict:
+    """The state entry for this job, or {} if it was recorded for a different posting URL."""
+    ent = state.get(r.jid)
+    return ent if isinstance(ent, dict) and ent.get("url") in (None, r.url) else {}
+
+
 def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None = None) -> dict[str, Decision]:
     """Decide, for every ``gone`` row, whether it may be auto-closed. Guardrails, in order (the first
     that fails is the reason a job is held back):
@@ -398,8 +405,8 @@ def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None
     per_board: dict[str, list[Row]] = {}
     for r in rows:
         if r.board:
-            per_board.setdefault(r.board, []).append(r)
-    mass = {b: sum(1 for x in rs if x.live == "gone") for b, rs in per_board.items()}
+            per_board.setdefault(r.board_url, []).append(r)
+    mass = {b: sum(1 for x in rs if x.live == "gone") for b, rs in per_board.items()}   # b = full list URL
     mass = {b: g for b, g in mass.items() if g >= 3 and g * 2 > len(per_board[b])}
     boards: dict[str, set[str] | str] = {}      # board url -> ids, or the reason it cannot be trusted
 
@@ -419,7 +426,7 @@ def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None
     for r in rows:
         if r.live != "gone":
             continue
-        ent = state.get(r.jid) if isinstance(state.get(r.jid), dict) else {}
+        ent = _entry(state, r)
 
         def no(g, why, r=r):
             out[r.jid] = Decision(r.jid, False, why, g)
@@ -437,8 +444,8 @@ def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None
                 no("board", got)
             elif r.ident.lower() in got:
                 no("board", "still on the board's job list despite the 404")
-            elif r.board in mass:
-                no("mass", f"{mass[r.board]} of {len(per_board[r.board])} tracked jobs on this board are gone "
+            elif r.board_url in mass:
+                no("mass", f"{mass[r.board_url]} of {len(per_board[r.board_url])} tracked jobs on this board are gone "
                            "at once: likely a board migration, none closed")
             else:
                 h = _hours_since(ent.get("first_gone"), now)
@@ -459,7 +466,8 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
     """Close every approved job through tracker_ops.set_status. Returns ([(jid, prev_status,
     reopen_command)], problems). Refuses (per job) if status/URL/pin changed since the check."""
     today = tracker_ops._today(on_date)
-    stamp = _now(now).strftime(STAMP)
+    now_dt = _now(now)
+    stamp = now_dt.strftime(STAMP)
     by = {r.jid: r for r in rows}
     done, problems = [], []
     state = load_state(evidence_dir)
@@ -470,8 +478,12 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
 
         def pre(note, r=r):
             f = note.fields
-            if f.get("status") != r.status or str(f.get("url") or "") != r.url or f.get("live_pin") == "keep":
+            if f.get("status") != r.status or str(f.get("url") or "") != r.url or f.get("live_pin") == "keep" \
+                    or f.get("live") != "gone":
                 raise tracker_ops.OpsError("note changed during the check; rerun check-live")
+            h = _hours_since(_entry(load_state(evidence_dir), r).get("first_gone"), now_dt)
+            if h is None or h < MIN_GONE_HOURS:                  # a parallel run saw it open again
+                raise tracker_ops.OpsError("gone history changed during the check; rerun check-live")
         nxt = (f"auto-closed {today}: posting gone (check-live, confirmed twice); "
                f"reopen with: {reopen_command(jid, r.status)}")
         try:
