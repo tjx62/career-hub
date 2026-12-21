@@ -484,6 +484,31 @@ class CloseGoneTests(VaultBase):
         self.assertEqual(live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)[0], [])
         self.assertEqual(self.status("J-002"), "tailored")
 
+    def test_stale_run_cannot_overwrite_marker_or_close_after_state_change(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        url = next(r.url for r in rows if r.jid == "J-002")
+        # another run auto-closed and the person reopened: its marker must survive this stale run
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"].update({"url": url, "auto_closed": "2026-01-01T00:00:00Z", "closed_from": "tailored"})
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+        self.assertEqual(json.loads(self.sp.read_text("utf-8"))["J-002"]["auto_closed"], "2026-01-01T00:00:00Z")
+        self.assertEqual(self.status("J-002"), "tailored")
+        # a state change landing between the history check and the note write rolls the marker back
+        self.seed(25, "J-002")
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"]["url"] = url
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"live": "open"})            # note flipped by a parallel run before the write
+        done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
+        self.assertEqual((done, len(problems)), ([], 1))
+        self.assertNotIn("auto_closed", json.loads(self.sp.read_text("utf-8"))["J-002"])
+        self.assertEqual(self.status("J-002"), "tailored")
+
 
 if __name__ == "__main__":
     unittest.main()
