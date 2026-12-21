@@ -91,6 +91,37 @@ PAGE_HOSTS = {
 }
 
 
+_WD_HOST = re.compile(r"^([a-z0-9][a-z0-9-]{0,62})\.wd\d{1,3}\.myworkdayjobs\.com$")
+_WD_LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2,4})?$")
+_WD_SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.%+~-]{0,199}$")
+
+
+def _classify_workday(host: str, segs: list[str]) -> Target:
+    """https://<tenant>.<wdN>.myworkdayjobs.com/[<locale>/]<site>/job/<location>/<slug>_<reqid>
+    (or the location-less /<site>/details/<slug>_<reqid>) -> the public /wday/cxs/ JSON endpoint."""
+    bad = _unchecked("workday", "cannot derive the Workday tenant/site/job id: check by hand")
+    m = _WD_HOST.match(host)
+    if not m:
+        return bad
+    tenant = m.group(1)
+    if len(segs) > 2 and segs[1] not in ("job", "details") and _WD_LOCALE.match(segs[0]):
+        segs = segs[1:]                                   # a leading locale; a site may itself look like one
+    if len(segs) < 3 or segs[1] not in ("job", "details"):
+        return bad
+    site, tail = segs[0], segs[2:]
+    if segs[1] == "details" and len(tail) != 1:
+        return bad
+    if segs[1] == "job" and len(tail) not in (1, 2, 3):
+        return bad
+    if not all(_WD_SEG.match(x) for x in [site, *tail]) or "_" not in tail[-1]:
+        return bad
+    reqid = tail[-1].rsplit("_", 1)[1]
+    if not reqid:
+        return bad
+    return Target("workday", "item", f"{tenant}/{site}", reqid,
+                  f"https://{host}/wday/cxs/{tenant}/{site}/job/{'/'.join(tail)}")
+
+
 def classify(url: str) -> Target:
     try:
         p = urlparse((url or "").strip())
@@ -134,7 +165,7 @@ def classify(url: str) -> Target:
         api = "api.eu.lever.co" if ".eu." in host else "api.lever.co"
         return Target("lever", "item", segs[0], segs[1], f"https://{api}/v0/postings/{segs[0]}/{segs[1]}")
     if host.endswith("myworkdayjobs.com"):
-        return _unchecked("workday", "Workday: check by hand")
+        return _classify_workday(host, segs)
     return _unchecked("other", "check by hand")
 
 
@@ -167,6 +198,37 @@ def _judge_item(t: Target, status: int, body: bytes) -> Verdict:
         return Verdict("unknown", "could not parse the answer")
     if str(data["id"]).lower() != t.ident.lower():
         return Verdict("unknown", "answer is for a different posting")
+    return Verdict("open", "posting is up")
+
+
+def _judge_workday(t: Target, status: int, body: bytes) -> Verdict:
+    """200 + readable jobPostingInfo = open, unless it plainly says closed; a clean 404 = gone.
+    Never ``definite``: Workday has no board-level liveness check yet, so it is never auto-closed."""
+    if status == 404:
+        return Verdict("gone", "404: posting removed")
+    if status != 200:
+        return Verdict("unknown", f"unexpected HTTP {status}")
+    data = _json(body)
+    info = data.get("jobPostingInfo") if isinstance(data, dict) else None
+    if not isinstance(info, dict) or not (info.get("title") or info.get("jobReqId")):
+        return Verdict("unknown", "could not parse the answer")
+    req = info.get("jobReqId")
+    # the URL's id and jobReqId can differ in punctuation ("R0063920" / "R.0063920") and Workday appends
+    # "-<n>" to the URL's id for a reposted requisition
+    def norm(x: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", x.lower())
+    want = re.sub(r"-\d{1,3}$", "", t.ident)
+    if req is not None and (not isinstance(req, str) or norm(req) not in (norm(t.ident), norm(want))):
+        return Verdict("unknown", "answer is for a different posting")
+    end = info.get("endDate")
+    if isinstance(end, str):
+        try:
+            if datetime.strptime(end[:10], "%Y-%m-%d").date() < datetime.now(timezone.utc).date():
+                return Verdict("gone", "posting end date has passed")
+        except ValueError:
+            pass
+    if info.get("canApply") is False and info.get("posted") is False:
+        return Verdict("gone", "posting is marked as not open")
     return Verdict("open", "posting is up")
 
 
@@ -206,7 +268,7 @@ def check_targets(targets: dict[str, Target], fetch=None) -> dict[str, Verdict]:
                 out[key] = _judge_ashby(t, status, body)
             else:
                 status, body = fetch(t.api_url)
-                out[key] = _judge_item(t, status, body)
+                out[key] = (_judge_workday if t.ats == "workday" else _judge_item)(t, status, body)
         except FetchError as e:
             out[key] = Verdict("unknown", f"fetch failed: {e}")
         except Exception as e:                                # noqa: BLE001 - never gone on a surprise
@@ -270,6 +332,48 @@ def run(vault: Path, only_jid: str | None = None, fetch=None) -> tuple[list[Row]
                         board=f"{t.ats}/{t.board.lower()}" if bu else "", board_url=bu,
                         ident=t.ident, definite=v.definite))
     return rows, skipped
+
+
+# ---------------------------------------------------------------- which hosts are left unchecked
+# host suffix -> ATS family, so the remaining ``unknown`` jobs can be counted by family (host names only)
+HOST_FAMILIES = (
+    ("smartrecruiters.com", "smartrecruiters"), ("icims.com", "icims"), ("workable.com", "workable"),
+    ("myworkdayjobs.com", "workday"), ("greenhouse.io", "greenhouse"), ("ashbyhq.com", "ashby"),
+    ("lever.co", "lever"), ("bamboohr.com", "bamboohr"), ("jobvite.com", "jobvite"),
+    ("taleo.net", "taleo"), ("oraclecloud.com", "oracle"), ("successfactors.com", "successfactors"),
+    ("successfactors.eu", "successfactors"), ("recruitee.com", "recruitee"), ("teamtailor.com", "teamtailor"),
+    ("breezy.hr", "breezy"), ("personio.de", "personio"), ("personio.com", "personio"),
+    ("rippling.com", "rippling"), ("paylocity.com", "paylocity"), ("ultipro.com", "ukg"),
+    ("dayforcehcm.com", "dayforce"), ("linkedin.com", "linkedin"), ("indeed.com", "indeed"),
+)
+
+
+def host_family(url: str) -> tuple[str, str]:
+    """(family, host) for a URL; family is ``custom`` for a host that is no known ATS, ``invalid`` if unreadable."""
+    try:
+        host = (urlparse((url or "").strip()).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if not host:
+        return "invalid", ""
+    for suffix, fam in HOST_FAMILIES:
+        if host == suffix or host.endswith("." + suffix):
+            return fam, host
+    return "custom", host
+
+
+def unknown_hosts(rows: list[Row]) -> dict[str, dict[str, int]]:
+    """{family: {host: count}} over the ``unknown`` rows: host names only, never company or role.
+    A tenant-style ATS host is folded to its family name so no company subdomain is listed."""
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        if r.live != "unknown":
+            continue
+        fam, host = host_family(r.url)
+        key = host if fam in ("custom", "invalid") else fam
+        out.setdefault(fam, {})
+        out[fam][key] = out[fam].get(key, 0) + 1
+    return out
 
 
 def state_path(evidence_dir: Path) -> Path:
@@ -406,7 +510,8 @@ def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None
       status   only pre-apply jobs (matrix/tailored); applied-or-later, hold, etc. never
       pin      `live_pin: keep` never; reopened   a job already auto-closed and reopened never again
       signal   a clean 404 from Greenhouse's / Lever's per-job endpoint (not Ashby list absence,
-               Workday, other hosts or any error)
+               other hosts or any error). Workday is explicitly excluded: its postings are checked and
+               may be ``gone``, but there is no board-level liveness check, so they never auto-close
       board    the same run's board list answered 200, parsed, is non-empty and lacks the id
       mass     not more than half (and at least 3) of the board's tracked open jobs gone this run
       history  also `gone` at least 20 hours before, with no `open` since (state file first_gone)
@@ -448,6 +553,8 @@ def decide_closes(rows: list[Row], state: dict, fetch=None, now: datetime | None
             no("pin", "live_pin: keep")
         elif ent.get("auto_closed"):
             no("reopened", "auto-closed before and reopened by you: never auto-closed again")
+        elif r.ats == "workday":
+            no("signal", "Workday never auto-closes (no board-level liveness check yet): stays Possibly closed")
         elif not r.definite:
             no("signal", "no definite signal (only a clean 404 from Greenhouse/Lever's per-job endpoint closes)")
         else:

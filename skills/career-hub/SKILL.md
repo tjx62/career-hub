@@ -119,7 +119,7 @@ of the dashboard's Application queue and is listed under **Possibly closed** wit
 Without `--close-gone`, `check-live` never closes a job: show the person the list and close only on
 their say-so, via `outcome`. `--write --close-gone` (dry-run first, without `--write`) closes a job
 only when all of these hold, else it stays `gone` under Possibly closed: Greenhouse/Lever per-job 404
-(never Ashby/Workday/other hosts/errors); the board's list answered 200, non-empty, without the id in
+(never Ashby/other hosts/errors; Workday is checked, and a Workday 404 shows as `gone` under Possibly closed, but it never auto-closes: no board-level check yet); the board's list answered 200, non-empty, without the id in
 the same run; not a mass event (over half of a board's open jobs, at least 3, gone at once closes
 none of them); `gone` also at an earlier check at least 20 h before (an `open` resets it); status
 `matrix`/`tailored` only (applied-or-later and `hold` never); no `live_pin: keep` on the note. The

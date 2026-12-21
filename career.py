@@ -512,6 +512,7 @@ def cmd_check_live(args) -> int:
     held = [d for d in decisions.values() if not d.close]
     if args.json:
         print(json.dumps({"written": bool(args.write), "counts": counts, "skipped": skipped,
+                          "unknown_hosts": live_check.unknown_hosts(rows),
                           "jobs": [{"id": r.jid, "company": r.company, "role": r.role, "ats": r.ats,
                                     "live": r.live, "reason": r.reason} for r in rows],
                           "close_commands": [live_check.outcome_command(r.jid, home.root) for r in gone
@@ -528,6 +529,13 @@ def cmd_check_live(args) -> int:
               f"({skipped} skipped: closed/excluded or no URL) - "
               f"{'recorded on the notes' if args.write else 'dry-run: nothing written (use --write)'}")
         left = [r for r in gone if not any(c[0] == r.jid for c in closed)]
+        if args.hosts:
+            uh = live_check.unknown_hosts(rows)
+            print("unknown by ATS family (host names only):")
+            for fam, hosts in sorted(uh.items(), key=lambda kv: (-sum(kv[1].values()), kv[0])):
+                print(f"  {fam}: {sum(hosts.values())}"
+                      + (f" ({', '.join(f'{h} {n}' for h, n in sorted(hosts.items()))})"
+                         if fam in ("custom", "invalid") else ""))
         if args.close_gone:
             if args.write:
                 for j, st, cmd in closed:
@@ -840,6 +848,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--jid", help="check just this job, e.g. J-042")
     p.add_argument("--json", action="store_true")
     p.add_argument("--write", action="store_true", help="set live / live_checked on the job notes (default: dry-run)")
+    p.add_argument("--hosts", action="store_true",
+                   help="also count the unknown jobs by ATS family / host name (the JSON output always has it)")
     p.add_argument("--close-gone", action="store_true",
                    help="also close pre-apply jobs confirmed gone twice (404 + live board + not a mass event); "
                         "without --write it only shows what it would close")

@@ -54,6 +54,8 @@ python career.py check-live --home <vault> --write --close-gone    # also auto-c
 ```
 
 `live` is `open`, `gone` or `unknown` (no field = never checked); `live_checked` is the date.
+check-live reads Greenhouse, Ashby, Lever and Workday postings; any other host stays `unknown`
+(check it by hand). `--hosts` counts the `unknown` jobs by ATS family, to show which one to support next.
 Jobs marked `gone` leave the Application queue on [[Career Dashboard]] and appear under
 **Possibly closed**, with the command to close each one. Without `--close-gone`, `check-live`
 **never closes a job**: closing is your call, through `python career.py outcome J-xxx <value>`.
@@ -62,7 +64,7 @@ With `--write --close-gone` a job is closed automatically (status `closed`, no o
 says why and how to reopen) only when **all** of these hold; otherwise it stays `live: gone`
 under **Possibly closed**:
 
-1. Greenhouse or Lever's per-job address answered a clean 404 (Ashby, Workday, other hosts and
+1. Greenhouse or Lever's per-job address answered a clean 404 (Ashby, other hosts and
    every error, 5xx, 429 or timeout never close).
 2. In the same run the board's job list answered, was readable, had jobs, and lacks this one
    (a missing board means the company moved or renamed it).
