@@ -1,0 +1,253 @@
+"""CH-32: check-live reports whether tracked postings are still open; fail safe, never closes a job."""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+import career  # noqa: E402
+from engine import jobnote, live_check, paths, schema  # noqa: E402
+from engine.live_check import FetchError, classify  # noqa: E402
+
+ASHBY_LIST = json.dumps({"jobs": [{"id": "aaaa-1111"}, {"id": "bbbb-2222"}]}).encode()
+OK_ITEM = json.dumps({"id": 123}).encode()
+
+URLS = {
+    "J-001": "https://boards.greenhouse.io/fixco/jobs/111",        # greenhouse open
+    "J-002": "https://job-boards.greenhouse.io/fixco/jobs/222",    # greenhouse gone
+    "J-003": "https://jobs.ashbyhq.com/fixboard/aaaa-1111",        # ashby open
+    "J-004": "https://jobs.ashbyhq.com/fixboard/zzzz-9999",        # ashby gone (same board)
+    "J-005": "https://jobs.lever.co/fixlever/abc-123",             # lever open
+    "J-006": "https://jobs.lever.co/fixlever/gone-456",            # lever gone
+    "J-007": "https://fixco.wd5.myworkdayjobs.com/en-US/Careers/job/X_R1",
+    "J-008": "http://boards.greenhouse.io/fixco/jobs/333",         # http
+    "J-022": "https://careers.example.com/jobs/1?gh_jid=5",        # employer page
+    "J-024": "https://boards.greenhouse.io/fixco/jobs/500",        # 5xx
+}
+
+
+def fake_fetch_factory(calls):
+    def fetch(url):
+        calls.append(url)
+        if url.endswith("/jobs/111"):
+            return 200, json.dumps({"id": 111}).encode()
+        if url.endswith("/jobs/222"):
+            return 404, b""
+        if url.endswith("/jobs/500"):
+            raise FetchError("HTTP 503")
+        if "posting-api/job-board/fixboard" in url:
+            return 200, ASHBY_LIST
+        if url.endswith("/abc-123"):
+            return 200, json.dumps({"id": "abc-123"}).encode()
+        if url.endswith("/gone-456"):
+            return 404, b""
+        raise AssertionError(f"unexpected request {url}")
+    return fetch
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_shapes(self):
+        g = classify("https://boards.greenhouse.io/acme/jobs/42")
+        self.assertEqual((g.ats, g.kind, g.api_url),
+                         ("greenhouse", "item", "https://boards-api.greenhouse.io/v1/boards/acme/jobs/42"))
+        self.assertEqual(classify("https://boards.greenhouse.io/embed/job_app?for=acme&token=42").api_url, g.api_url)
+        self.assertEqual(classify("https://job-boards.greenhouse.io/acme?gh_jid=42").api_url, g.api_url)
+        a = classify("https://jobs.ashbyhq.com/acme/uuid-1?x=1")
+        self.assertEqual((a.kind, a.api_url), ("list", "https://api.ashbyhq.com/posting-api/job-board/acme"))
+        self.assertEqual(classify("https://jobs.lever.co/acme/id-1").api_url, "https://api.lever.co/v0/postings/acme/id-1")
+        self.assertIn("api.eu.lever.co", classify("https://jobs.eu.lever.co/acme/id-1").api_url)
+
+    def test_unknowns(self):
+        for u, ats in [("http://boards.greenhouse.io/a/jobs/1", "other"),
+                       ("https://careers.example.com/x?gh_jid=1", "other"),
+                       ("https://evilgreenhouse.io/a/jobs/1", "other"),
+                       ("https://x.myworkdayjobs.com/en/Site/job/1", "workday"),
+                       ("https://boards.greenhouse.io/acme/jobs/notnum", "greenhouse"),
+                       ("https://boards.greenhouse.io/a%2f../jobs/1", "greenhouse"),
+                       ("https://api.lever.co/v0/postings/acme/abc-123", "other"),
+                       ("https://api.ashbyhq.com/posting-api/job-board/acme", "other"),
+                       ("https://boards-api.greenhouse.io/v1/boards/a/jobs/1", "other"),
+                       ("https://jobs.lever.co/./abc-123", "lever"),
+                       ("https://jobs.lever.co/acme/abc-123\nfoo", "other"),
+                       ("", "other")]:
+            t = classify(u)
+            self.assertEqual((t.kind, t.ats), ("", ats), u)
+            self.assertTrue(t.reason, u)
+        self.assertIn("check by hand", classify("https://x.myworkdayjobs.com/en/Site/job/1").reason)
+
+
+class JudgeTests(unittest.TestCase):
+    def verdict(self, url, fetch):
+        return live_check.check_targets({"k": classify(url)}, fetch)["k"]
+
+    def test_failures_are_unknown_never_gone(self):
+        gh = "https://boards.greenhouse.io/a/jobs/1"
+        for fetch in (mock.Mock(side_effect=FetchError("timeout")),
+                      mock.Mock(side_effect=OSError("boom")),
+                      lambda u: (500, b""), lambda u: (429, b""), lambda u: (302, b""),
+                      lambda u: (200, b"<html>not json"), lambda u: (200, b"[]")):
+            self.assertEqual(self.verdict(gh, fetch).live, "unknown")
+        ash = "https://jobs.ashbyhq.com/a/x"
+        for body in (b"nope", b"{}", b'{"jobs": "x"}', b'{"jobs": [1]}'):
+            self.assertEqual(self.verdict(ash, lambda u, b=body: (200, b)).live, "unknown")
+        self.assertEqual(self.verdict(ash, lambda u: (503, b"")).live, "unknown")
+        self.assertEqual(self.verdict("https://jobs.lever.co/a/b", lambda u: (200, b"{}")).live, "unknown")
+
+    def test_default_fetch_refuses_bad_urls(self):
+        for u in ("http://boards-api.greenhouse.io/x", "https://example.com/x", "file:///etc/passwd"):
+            with self.assertRaises(FetchError):
+                live_check.default_fetch(u)
+
+    def test_redirects_are_not_followed(self):
+        with self.assertRaises(FetchError):
+            live_check._NoRedirect().redirect_request(mock.Mock(), None, 302, "x", {},
+                                                      "https://jobs.lever.co/unrelated/missing")
+
+    def test_wrong_or_malformed_answers_are_unknown(self):
+        gh = "https://boards.greenhouse.io/a/jobs/123"
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": 999}')).live, "unknown")
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": 123}')).live, "open")
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": true}')).live, "unknown")
+        ash = "https://jobs.ashbyhq.com/a/x"
+        for body in (b'{"jobs":[{}]}', b'{"jobs":[{"id":null}]}', b'{"jobs":[{"id":5}]}'):
+            self.assertEqual(self.verdict(ash, lambda u, b=body: (200, b)).live, "unknown")
+        self.assertEqual(self.verdict(ash, lambda u: (200, b'{"jobs": []}')).live, "gone")
+
+    def test_malformed_url_is_unknown_not_a_crash(self):
+        t = classify("https://[broken/jobs/123")
+        self.assertEqual((t.kind, t.ats), ("", "other"))
+        self.assertEqual(classify("https://boards.greenhouse.io:99999/a/jobs/1").kind, "")
+
+
+class VaultRunTests(unittest.TestCase):
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.addCleanup(self._t.cleanup)
+        root = Path(self._t.name)
+        self.vault = root / "vault"
+        shutil.copytree(REPO / "examples" / "vault", self.vault)
+        self.state = root / "state"
+        self.state.mkdir()
+        p = mock.patch.dict(os.environ, {"CAREER_STATE_DIR": str(self.state)})
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("CAREER_VAULT", None)
+        jobs = self.vault / "Jobs"
+        for f in jobs.glob("J-*.md"):
+            jid = f.name[:5]
+            jobnote.update_note(f, {"url": URLS[jid], "status": "tailored"})
+        # a closed job that has a live-looking URL must be skipped
+        src = next(jobs.glob("J-001 *.md"))
+        self.closed = jobs / src.name.replace("J-001", "J-030")
+        self.closed.write_bytes(src.read_bytes())
+        jobnote.update_note(self.closed, {"id": "J-030", "url": "https://boards.greenhouse.io/fixco/jobs/999",
+                                          "status": "closed"})
+        self.calls = []
+        self.fetch = fake_fetch_factory(self.calls)
+
+    def notes(self):
+        return {n.id: n for n in jobnote.build_index(self.vault / "Jobs").notes}
+
+    def raw(self):
+        return {f.name: f.read_bytes() for f in (self.vault / "Jobs").glob("J-*.md")}
+
+    def cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("engine.live_check.default_fetch", self.fetch), \
+                redirect_stdout(out), redirect_stderr(err):
+            rc = career.main(["check-live", *argv, "--home", str(self.vault)])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_verdicts_and_skips(self):
+        rows, skipped = live_check.run(self.vault / "Jobs" / "..", fetch=self.fetch)
+        got = {r.jid: r.live for r in rows}
+        self.assertEqual(got, {"J-001": "open", "J-002": "gone", "J-003": "open", "J-004": "gone",
+                               "J-005": "open", "J-006": "gone", "J-007": "unknown", "J-008": "unknown",
+                               "J-022": "unknown", "J-024": "unknown"})
+        self.assertNotIn(self.closed.name[:5], got)
+        self.assertTrue(skipped >= 1)
+        self.assertFalse(any("/999" in c for c in self.calls))
+        # one request per Ashby board, however many jobs share it
+        self.assertEqual(sum("posting-api/job-board/fixboard" in c for c in self.calls), 1)
+
+    def test_dry_run_writes_nothing_and_prints_close_command(self):
+        before = self.raw()
+        rc, out, _ = self.cli()
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.raw(), before)
+        self.assertFalse(list(self.state.rglob("live-check.json")))
+        self.assertIn("open 3, gone 3, unknown 4", out)
+        self.assertIn("J-002", out)
+        self.assertIn('python career.py outcome J-002 not-selected --home', out)
+        self.assertNotIn("outcome J-001", out)
+
+    def test_jid_filter(self):
+        rc, out, _ = self.cli("--jid", "J-002")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.calls, ["https://boards-api.greenhouse.io/v1/boards/fixco/jobs/222"])
+        self.assertNotIn("J-001 ", out)
+        rc, _, err = self.cli("--jid", "J-777")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.cli("--jid", "nope")[0], 2)
+
+    def test_json(self):
+        rc, out, _ = self.cli("--json")
+        d = json.loads(out)
+        self.assertEqual(d["counts"], {"open": 3, "gone": 3, "unknown": 4})
+        self.assertEqual(len(d["close_commands"]), 3)
+
+    def test_write_sets_only_the_two_fields_and_never_closes(self):
+        before_notes, before_raw = self.notes(), self.raw()
+        rc, out, err = self.cli("--write")
+        self.assertEqual(rc, 0, out + err)
+        after = self.notes()
+        for jid, n in after.items():
+            old = before_notes[jid]
+            if jid in URLS:
+                self.assertIn(n.fields["live"], schema.LIVE_ENUM)
+                self.assertTrue(schema.valid_date(n.fields["live_checked"]))
+                rest = {k: v for k, v in n.fields.items() if k not in ("live", "live_checked")}
+                self.assertEqual(rest, old.fields)               # status/outcome/next/updated untouched
+                self.assertEqual(schema.validate(n.fields), [])
+            else:
+                self.assertEqual(n.raw, old.raw)                 # closed note not touched at all
+        self.assertEqual(after["J-002"].fields["live"], "gone")
+        self.assertEqual(after["J-002"].fields["status"], "tailored")
+        # byte-level: only two lines added to a note
+        f = next(self.vault.joinpath("Jobs").glob("J-002 *.md"))
+        added = set(f.read_text("utf-8").splitlines()) - set(before_raw[f.name].decode().splitlines())
+        self.assertEqual({a.split(":")[0] for a in added}, {"live", "live_checked"})
+        state = json.loads(next(self.state.rglob("live-check.json")).read_text("utf-8"))
+        self.assertEqual(state["J-002"]["live"], "gone")
+        # idempotent second run
+        self.assertEqual(self.cli("--write")[0], 0)
+
+    def test_url_changed_during_check_is_not_written(self):
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"url": "https://boards.greenhouse.io/fixco/jobs/12345"})
+        problems = live_check.record(self.vault, paths.find_home(None, str(self.vault)).evidence_dir, rows)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("J-002", problems[0])
+        self.assertNotIn("live", self.notes()["J-002"].fields)
+        self.assertEqual(self.notes()["J-001"].fields["live"], "open")
+
+    def test_fields_registered_in_schema(self):
+        self.assertIn("live", schema.FIELD_ORDER)
+        self.assertIn("live_checked", schema.FIELD_ORDER)
+        self.assertTrue(schema.validate({"schema": 1, "id": "J-001", "company": "a", "role": "b",
+                                         "status": "matrix", "live": "maybe"}))
+        self.assertTrue(schema.validate({"schema": 1, "id": "J-001", "company": "a", "role": "b",
+                                         "status": "matrix", "live_checked": "2026-13-01"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

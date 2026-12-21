@@ -17,19 +17,20 @@ REACHED_ENUM = ["found", "tailored", "applied", "screen", "interview", "offer"]
 OUTCOME_ENUM = ["not-selected", "ghosted", "withdrew", "accepted", "declined"]
 SOURCE_ENUM = ["ingest", "manual", "referral"]
 JD_FLAG_ENUM = ["clean", "flagged", "unverified"]
+LIVE_ENUM = ["open", "gone", "unknown"]     # check-live verdict; absent = never checked
 
 # canonical key order used when a note is created
 FIELD_ORDER = [
     "schema", "id", "company", "role", "lane", "comp", "comp_max_k", "url",
     "sightings", "status", "reached", "outcome", "found", "found_estimated", "applied", "updated",
-    "closed", "next", "source", "jd_flag", "aliases", "tags",
+    "closed", "next", "source", "jd_flag", "live", "live_checked", "aliases", "tags",
 ]
 REQUIRED = ["schema", "id", "company", "role", "status"]
 LIST_FIELDS = {"sightings", "aliases", "tags"}
-DATE_FIELDS = ["found", "applied", "updated", "closed"]
+DATE_FIELDS = ["found", "applied", "updated", "closed", "live_checked"]
 
 TEXT_FIELDS = ["id", "company", "role", "lane", "comp", "url", "next", "status",
-               "reached", "outcome", "source", "jd_flag"]
+               "reached", "outcome", "source", "jd_flag", "live"]
 
 ID_RE = re.compile(r"^J-(\d{3,})$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -40,6 +41,7 @@ _ENUMS = {
     "outcome": OUTCOME_ENUM,
     "source": SOURCE_ENUM,
     "jd_flag": JD_FLAG_ENUM,
+    "live": LIVE_ENUM,
 }
 
 

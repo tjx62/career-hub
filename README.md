@@ -93,6 +93,7 @@ emails, job lists); the fictional example vault reproduces nearly everything.
 | `backup` | commit the vault's git repo and push to its private remote; `--init` creates the repo + allowlist `.gitignore`; never force-pushes |
 | `migrate --from <old workspace> --to <vault>` | one-off: old tracker table → job notes (dry-run by default; `--write`; `--undo <ts>`) |
 | `check-jd`, `render-latex` | posting hygiene firewall; styled LaTeX resume |
+| `check-live` | are tracked postings still open? sets `live:` / `live_checked:` on job notes; never closes a job (dry-run by default) |
 
 Home resolution (`engine/paths.py`): `--home`, else `$CAREER_VAULT`, else walk up from the CWD
 for a vault (a folder with a hidden `.career/`). In a vault, resume files live in

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """career.py — the career-hub CLI (plan D9).
 
-Commands: init · compose · verify · add · backfill-flags · status · outcome · check · rename-unsafe · sync-vault · report · migrate · backup.
+Commands: init · compose · verify · add · backfill-flags · check-live · status · outcome · check · rename-unsafe · sync-vault · report · migrate · backup.
 `add`, `status` and `outcome` (and the read-only `next-id`) read/write one note per job under <vault>/Jobs/ (vault required).
 `--no-sync` is accepted on them for compatibility and does nothing (no mirror to refresh).
 Home resolution (engine/paths.py): --home PATH, else $CAREER_VAULT, else walk upward from CWD
@@ -17,6 +17,7 @@ import contextlib
 import os
 import re
 import hashlib
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -457,6 +458,50 @@ def cmd_backfill_flags(args) -> int:
     return 0
 
 
+def cmd_check_live(args) -> int:
+    """check-live: is each open job's posting still up? Reports only; never closes a job. dry-run default."""
+    from engine import live_check
+
+    if args.jid is not None and not schema_mod.ID_RE.match(args.jid):
+        print(f"error: --jid must look like J-042, not {args.jid!r}", file=sys.stderr)
+        return 2
+    home = get_home(args)
+    if args.write:
+        merge_legacy_state(home)
+    vault = resolve_vault(args, load_config(home), home=home)
+    try:
+        rows, skipped = live_check.run(vault, args.jid)
+    except (tracker_ops.OpsError, jobnote_mod.JobNoteError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    counts = {k: sum(1 for r in rows if r.live == k) for k in ("open", "gone", "unknown")}
+    gone = [r for r in rows if r.live == "gone"]
+    problems = live_check.record(vault, home.evidence_dir, rows) if args.write else []
+    if args.json:
+        print(json.dumps({"written": bool(args.write), "counts": counts, "skipped": skipped,
+                          "jobs": [{"id": r.jid, "company": r.company, "role": r.role, "ats": r.ats,
+                                    "live": r.live, "reason": r.reason} for r in rows],
+                          "close_commands": [live_check.outcome_command(r.jid, home.root) for r in gone]},
+                         indent=2))
+    else:
+        for r in rows:
+            print(f"{r.jid}  {r.company} - {r.role}  [{r.ats}]  {r.live.upper()}: {r.reason}")
+        print(f"open {counts['open']}, gone {counts['gone']}, unknown {counts['unknown']} "
+              f"({skipped} skipped: closed/excluded or no URL) - "
+              f"{'recorded on the notes' if args.write else 'dry-run: nothing written (use --write)'}")
+        if gone:
+            print("gone: nothing was closed. To close one, run the matching command "
+                  "(pick the outcome that fits):")
+            for r in gone:
+                print("  " + live_check.outcome_command(r.jid, home.root))
+    for pr in problems:
+        print(f"warning: {pr}", file=sys.stderr)
+    if args.write and rows:
+        with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+            backup_mod.auto_commit(vault, "career: check-live")
+    return 1 if problems else 0
+
+
 def cmd_check_jd(args) -> int:
     """check-jd: hygiene-check a job posting (canary + injection firewall). dry-run default."""
     from engine import posting_hygiene as ph
@@ -731,6 +776,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--vault")
     p.set_defaults(func=cmd_check_jd)
+
+    p = sub.add_parser("check-live", help="verify open jobs' postings are still up; never closes anything (dry-run by default)")
+    p.add_argument("--jid", help="check just this job, e.g. J-042")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--write", action="store_true", help="set live / live_checked on the job notes (default: dry-run)")
+    p.add_argument("--workspace", help="deprecated; use --home")
+    p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
+    p.add_argument("--vault")
+    p.set_defaults(func=cmd_check_live)
 
     p = sub.add_parser("backfill-flags", help="set jd_flag on job notes from saved check-jd evidence (dry-run by default)")
     p.add_argument("--workspace", help="deprecated; use --home")
