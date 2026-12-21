@@ -72,6 +72,11 @@ class ClassifyTests(unittest.TestCase):
                        ("https://x.myworkdayjobs.com/en/Site/job/1", "workday"),
                        ("https://boards.greenhouse.io/acme/jobs/notnum", "greenhouse"),
                        ("https://boards.greenhouse.io/a%2f../jobs/1", "greenhouse"),
+                       ("https://api.lever.co/v0/postings/acme/abc-123", "other"),
+                       ("https://api.ashbyhq.com/posting-api/job-board/acme", "other"),
+                       ("https://boards-api.greenhouse.io/v1/boards/a/jobs/1", "other"),
+                       ("https://jobs.lever.co/./abc-123", "lever"),
+                       ("https://jobs.lever.co/acme/abc-123\nfoo", "other"),
                        ("", "other")]:
             t = classify(u)
             self.assertEqual((t.kind, t.ats), ("", ats), u)

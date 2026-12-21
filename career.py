@@ -497,7 +497,8 @@ def cmd_check_live(args) -> int:
     for pr in problems:
         print(f"warning: {pr}", file=sys.stderr)
     if args.write and rows:
-        backup_mod.auto_commit(vault, "career: check-live")
+        with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+            backup_mod.auto_commit(vault, "career: check-live")
     return 1 if problems else 0
 
 

@@ -23,7 +23,7 @@ TIMEOUT = 15
 MAX_BYTES = 32 * 1024 * 1024       # some Ashby board lists pass 10 MB
 USER_AGENT = "career-hub-check-live/1 (job posting liveness check)"
 STATE_FILE = "live-check.json"
-_SEG = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+_SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 
 
 class FetchError(Exception):
@@ -81,6 +81,14 @@ def _unchecked(ats: str, reason: str) -> Target:
     return Target(ats=ats, reason=reason)
 
 
+# only these hosts serve posting pages we know how to read (API hosts etc. stay unknown)
+PAGE_HOSTS = {
+    "greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io"),
+    "ashby": ("jobs.ashbyhq.com",),
+    "lever": ("jobs.lever.co", "jobs.eu.lever.co"),
+}
+
+
 def classify(url: str) -> Target:
     try:
         p = urlparse((url or "").strip())
@@ -90,6 +98,8 @@ def classify(url: str) -> Target:
         return _unchecked("other", "malformed URL: check by hand")
     if p.scheme != "https":
         return _unchecked("other", "not an https URL: check by hand")
+    if re.search(r"[\s\x00-\x1f]", (url or "").strip()):
+        return _unchecked("other", "malformed URL: check by hand")
     if not _host_ok(host):
         return _unchecked("other", "not a known ATS host: check by hand")
     segs = [s for s in p.path.split("/") if s]
@@ -98,7 +108,7 @@ def classify(url: str) -> Target:
     def good(*xs):
         return all(x and _SEG.match(x) for x in xs)
 
-    if host == "greenhouse.io" or host.endswith(".greenhouse.io"):
+    if host in PAGE_HOSTS["greenhouse"]:
         board = ident = ""
         if segs[:1] == ["embed"]:
             board = (q.get("for") or [""])[0]
@@ -111,12 +121,12 @@ def classify(url: str) -> Target:
             return _unchecked("greenhouse", "cannot derive the Greenhouse board/job id: check by hand")
         return Target("greenhouse", "item", board, ident,
                       f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{ident}")
-    if host == "ashbyhq.com" or host.endswith(".ashbyhq.com"):
-        if host.startswith("api.") or len(segs) < 2 or not good(segs[0], segs[1]):
+    if host in PAGE_HOSTS["ashby"]:
+        if len(segs) < 2 or not good(segs[0], segs[1]):
             return _unchecked("ashby", "cannot derive the Ashby board/job id: check by hand")
         return Target("ashby", "list", segs[0], segs[1],
                       f"https://api.ashbyhq.com/posting-api/job-board/{segs[0]}")
-    if host == "lever.co" or host.endswith(".lever.co"):
+    if host in PAGE_HOSTS["lever"]:
         if len(segs) < 2 or not good(segs[0], segs[1]):
             return _unchecked("lever", "cannot derive the Lever company/job id: check by hand")
         api = "api.eu.lever.co" if ".eu." in host else "api.lever.co"
