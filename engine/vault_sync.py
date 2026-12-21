@@ -134,6 +134,7 @@ class Job:
     closed: str = ""
     next: str = ""
     jd_flag: str = ""
+    source: str = ""             # how the job entered: ingest | manual | referral ("" = not recorded)
     live: str = ""               # check-live verdict: open | gone | unknown ("" = never checked)
     live_checked: str = ""
     found_estimated: bool = False    # `found` was guessed (migrate), not recorded
@@ -180,6 +181,7 @@ def job_from_fields(f: dict, stem: str = "") -> Job:
                sightings=tuple(f.get("sightings") or ()), status=t("status").strip().lower(),
                reached=t("reached"), outcome=t("outcome"), found=t("found"), applied=t("applied"),
                updated=t("updated"), closed=t("closed"), next=t("next"), jd_flag=t("jd_flag"),
+               source=t("source").strip().lower(),
                live=t("live").strip().lower(), live_checked=t("live_checked"),
                found_estimated=f.get("found_estimated") is True, stem=stem)
 

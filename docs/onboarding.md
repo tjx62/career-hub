@@ -91,7 +91,8 @@ added J-025 - Meridian Logistics / Senior Cloud Security Engineer
 
 A new note appears: `Jobs/J-025 Meridian Logistics - Senior Cloud Security Engineer.md`.
 (`add` allocates the next id; a same employer+title+URL repeat is rejected with a fold
-instruction; comp under your floor prints a warning; an employer on your `never_work_for`
+instruction, or folded into the existing note when you pass `--seen-at <discovery link>`;
+`--source ingest|manual|referral` records how the posting reached you; comp under your floor prints a warning; an employer on your `never_work_for`
 list is refused unless `--force`.)
 
 ## 4b · Screen the posting (canary & injection firewall)

@@ -31,6 +31,47 @@ class OpsError(RuntimeError):
     """Refusal (dedupe hit, excluded employer, malformed note, unknown id...)."""
 
 
+class Folded(OpsError):
+    """``add`` met a job it already has and recorded the sighting there instead (not a failure).
+    ``jid`` is the existing job; ``added`` is False when that sighting was already on the note."""
+
+    def __init__(self, jid: str, url: str, added: bool):
+        self.jid, self.url, self.added = jid, url, added
+        super().__init__(f"folded into {jid}: sighting {'recorded' if added else 'already on the note'}")
+
+
+_HTTP_URL = re.compile(r"^https?://\S+$", re.I)
+
+
+def _seen_at(url: str | None) -> str | None:
+    """A discovery URL for ``sightings``: http(s) only, redacted like all vault-bound text."""
+    if not url or not url.strip():
+        return None
+    from engine import vault_sync
+    u = jobnote.canonical_url(vault_sync.redact(url.strip()))
+    if not _HTTP_URL.match(u):
+        raise OpsError(f"--seen-at must be an http(s) URL, got {url!r}")
+    return u
+
+
+def add_sighting(vault: Path, jid: str, url: str) -> bool:
+    """Record ``url`` in a job's ``sightings``. Returns False (and writes nothing) when the URL is
+    already the job's url or one of its sightings."""
+    u = _seen_at(url)
+    added = []
+
+    def build(note):
+        have = [str(x) for x in (note.fields.get("sightings") or [])]
+        known = {jobnote.canonical_url(x) for x in have} | {jobnote.canonical_url(str(note.fields.get("url") or ""))}
+        if u in known:
+            return {}
+        added.append(u)
+        return {"sightings": have + [u]}
+
+    _update(vault, jid, build)
+    return bool(added)
+
+
 def jobs_dir(vault: Path) -> Path:
     """The vault's Jobs/ folder. A link there could point the notes into the public checkout."""
     jd = Path(vault) / "Jobs"
@@ -149,14 +190,21 @@ def next_id(vault: Path, locks_dir: Path) -> str:
 def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, lane: str,
             url: str, status: str = "matrix", notes: str = "", next_action: str = "",
             settings=None, comp_floor_k: float | None = None, force: bool = False,
-            on_date: str | None = None, jd_flag_for=None) -> tuple[str, list[str]]:
+            on_date: str | None = None, jd_flag_for=None, source: str = "manual",
+            seen_at: str | None = None) -> tuple[str, list[str]]:
     """Create a job note. Returns (id, warnings). Raises OpsError on refusal.
+    ``source``: how the posting entered (schema.SOURCE_ENUM). ``seen_at``: where it was found (an
+    aggregator or alert link), kept in ``sightings``; when the job already exists, the sighting is
+    recorded on it and ``Folded`` is raised instead of the dedupe refusal.
     ``jd_flag_for``: callable(new_id) -> clean|flagged|unverified, the posting-hygiene verdict of a
     scan made before the note existed; without it the note starts as an explicit ``unverified``."""
     from engine.settings import Settings
 
     if status not in STATUS_ENUM:
         raise OpsError(f"status {status!r} not in enum {STATUS_ENUM}")
+    if source not in schema.SOURCE_ENUM:
+        raise OpsError(f"source {source!r} not in enum {schema.SOURCE_ENUM}")
+    seen = _seen_at(seen_at)
     today = _today(on_date)
     jd = jobs_dir(vault)
     jd.mkdir(parents=True, exist_ok=True)
@@ -172,6 +220,8 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
     next_action = vault_sync.redact(next_action or "")
     comp, lane, notes = (vault_sync.redact(x or "") for x in (comp, lane, notes))
     dup = idx.find_duplicate(company, role, url)
+    if dup and seen:
+        raise Folded(dup.id, seen, add_sighting(vault, dup.id, seen))
     if dup:
         raise OpsError(f"dedupe: {dup.id} already covers {company!r} / {role!r} / {url} — "
                        "fold the new sighting into that job's notes instead (do not add)")
@@ -199,8 +249,10 @@ def add_job(vault: Path, locks_dir: Path, company: str, role: str, comp: str, la
         "url": jobnote.canonical_url(url), "status": status,
         "reached": next_reached(None, status), "found": today, "updated": today,
         "next": next_action or f"liveness check same-day, then tailor; canonical apply URL: {url}",
-        "source": "manual",
+        "source": source,
     }
+    if seen and seen != jobnote.canonical_url(url):
+        fields["sightings"] = [seen]
     if status in APPLIED_OR_LATER:
         fields["applied"] = today
     if status in TERMINAL:

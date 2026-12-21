@@ -56,11 +56,14 @@ For each candidate posting:
    into clean, only the user does, by hand. Details in
    [references/posting-hygiene.md](references/posting-hygiene.md).
 4. **Add.** Single-quote the comp: double quotes let the shell eat `$170`.
-   `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url <ATS-URL>`
-   Record the range as posted. Re-read the new `Jobs/J-###` note and report a mangled comp
+   `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url <ATS-URL> --source ingest --seen-at <alert-or-aggregator-link>`
+   `--source` is `ingest` for anything you found from a feed, `referral` when the user says someone
+   referred them, `manual` for a link the user pasted. `--seen-at` is the discovery link (omit it
+   when you only have the ATS URL). Record the range as posted. Re-read the new `Jobs/J-###` note and report a mangled comp
    property (do not silently rewrite one the user already has). Do not pass `--force`, `--next` or
-   `--notes` unless the user directs it. A refusal is an answer: `dedupe: J-nnn already covers ...`
-   means fold it (list it as a duplicate, do not re-add or re-scan); an excluded-employer or
+   `--notes` unless the user directs it. A known job is an answer, not an error: with
+   `--seen-at`, `add` prints `folded into J-nnn: ...` and exits 0 (list it as a duplicate, do not
+   re-scan); without it, `dedupe: J-nnn already covers ...` (exit 1) means the same. An excluded-employer or
    settings refusal is correct, never work around it.
 5. **Ingest log.** If the run saw anything new, append a dated `## <date> - <one-line summary>`
    section (adds, folds, exclusions and why) to the **state dir's** `ingest-log.md`. Never write the

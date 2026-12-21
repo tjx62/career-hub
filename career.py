@@ -218,7 +218,15 @@ def cmd_add(args) -> int:
             lane=args.lane, url=args.url, status=args.status, notes=args.notes or "",
             next_action=args.next, settings=settings,
             comp_floor_k=(float(floor) if floor is not None else None), force=args.force,
-            jd_flag_for=lambda jid: jdflag.pending_flag(home.evidence_dir, jid))
+            jd_flag_for=lambda jid: jdflag.pending_flag(home.evidence_dir, jid),
+            source=args.source, seen_at=args.seen_at)
+    except tracker_ops.Folded as f:
+        if f.added:
+            print(f"folded into {f.jid}: recorded sighting {f.url}")
+            backup_mod.auto_commit(vault, f"career: sighting on {f.jid}")
+        else:
+            print(f"folded into {f.jid}: sighting already recorded")
+        return 0
     except tracker_ops.OpsError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -405,6 +413,12 @@ def cmd_report(args) -> int:
         k = report.kpis(report.select(ctx.rows, today, days))
         cells = "  ".join(f"{label}: {value}" for label, value, _ in report.kpi_cells(k))
         print(f"{title} ({k.found} found, {k.applied} applied)  {cells}")
+    groups = report.by_source(ctx.rows)
+    if groups:
+        print("All time by source:")
+        for src, k in groups:
+            cells = "  ".join(f"{label}: {value}" for label, value, _ in report.kpi_cells(k))
+            print(f"  {src} ({k.found} found, {k.applied} applied)  {cells}")
     n_est = report.estimated_count(ctx.rows)
     if n_est:
         print(f"note: {n_est} job(s) with an estimated found date are left out of the 30/90-day windows "
@@ -734,6 +748,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--next", help="override the default next action")
     p.add_argument("--notes", default="")
     p.add_argument("--force", action="store_true", help="override a never_work_for block")
+    p.add_argument("--source", default="manual", choices=schema_mod.SOURCE_ENUM,
+                   help="how the posting entered: ingest (an agent or script), manual (default), referral")
+    p.add_argument("--seen-at", metavar="URL",
+                   help="where you found it (aggregator / alert link), kept in sightings; if the job "
+                        "already exists, the sighting is recorded there and add exits 0 (folded)")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--vault")
