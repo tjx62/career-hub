@@ -361,8 +361,9 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
                      f"{tag} | {esc(status)} | {next_cell} |")
     if gone:
         lines += ["", "## Possibly closed",
-                  "`check-live` found these postings gone. It never closes a job: close one yourself with the "
-                  "command (pick the outcome that fits), or leave it.", "",
+                  "`check-live` found these postings gone. Close one yourself with the command "
+                  "(pick the outcome that fits), or leave it. `check-live --close-gone` closes only pre-apply jobs confirmed gone twice; "
+                  "applied ones stay here for you; `live_pin: keep` stops it for a job.", "",
                   "| ID | Company | Role | Checked | Close it |",
                   "|---|---|---|---|---|"]
         for r in sorted(gone, key=lambda r: r.number):

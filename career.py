@@ -458,12 +458,23 @@ def cmd_backfill_flags(args) -> int:
     return 0
 
 
+def _tally(decisions) -> dict:
+    out: dict = {}
+    for d in decisions:
+        out[d.guardrail] = out.get(d.guardrail, 0) + 1
+    return out
+
+
 def cmd_check_live(args) -> int:
-    """check-live: is each open job's posting still up? Reports only; never closes a job. dry-run default."""
+    """check-live: is each open job's posting still up? Reports; closes only with --write --close-gone
+    (every guardrail in live_check.decide_closes). dry-run default."""
     from engine import live_check
 
     if args.jid is not None and not schema_mod.ID_RE.match(args.jid):
         print(f"error: --jid must look like J-042, not {args.jid!r}", file=sys.stderr)
+        return 2
+    if args.close_gone and args.jid is not None:
+        print("error: --close-gone checks a whole board at once (mass-event guardrail); drop --jid", file=sys.stderr)
         return 2
     home = get_home(args)
     if args.write:
@@ -476,12 +487,25 @@ def cmd_check_live(args) -> int:
         return 1
     counts = {k: sum(1 for r in rows if r.live == k) for k in ("open", "gone", "unknown")}
     gone = [r for r in rows if r.live == "gone"]
+    decisions = (live_check.decide_closes(rows, live_check.load_state(home.evidence_dir))
+                 if args.close_gone else {})
     problems = live_check.record(vault, home.evidence_dir, rows) if args.write else []
+    closed, close_problems = [], []
+    if args.write and args.close_gone:
+        closed, close_problems = live_check.close_gone(vault, home.evidence_dir, rows, decisions, home.root)
+        problems += close_problems
+    would = [d for d in decisions.values() if d.close]
+    held = [d for d in decisions.values() if not d.close]
     if args.json:
         print(json.dumps({"written": bool(args.write), "counts": counts, "skipped": skipped,
                           "jobs": [{"id": r.jid, "company": r.company, "role": r.role, "ats": r.ats,
                                     "live": r.live, "reason": r.reason} for r in rows],
-                          "close_commands": [live_check.outcome_command(r.jid, home.root) for r in gone]},
+                          "close_commands": [live_check.outcome_command(r.jid, home.root) for r in gone
+                                             if not any(c[0] == r.jid for c in closed)],
+                          **({"close_gone": {"closed": [{"id": j, "was": st, "reopen": cmd} for j, st, cmd in closed],
+                                             "would_close": [] if args.write else [d.jid for d in would],
+                                             "held_back": [{"id": d.jid, "guardrail": d.guardrail, "why": d.why}
+                                                           for d in held]}} if args.close_gone else {})},
                          indent=2))
     else:
         for r in rows:
@@ -489,11 +513,27 @@ def cmd_check_live(args) -> int:
         print(f"open {counts['open']}, gone {counts['gone']}, unknown {counts['unknown']} "
               f"({skipped} skipped: closed/excluded or no URL) - "
               f"{'recorded on the notes' if args.write else 'dry-run: nothing written (use --write)'}")
-        if gone:
+        left = [r for r in gone if not any(c[0] == r.jid for c in closed)]
+        if args.close_gone:
+            if args.write:
+                for j, st, cmd in closed:
+                    print(f"closed {j} (was {st}); reopen: {cmd}")
+            else:
+                for d in would:
+                    print(f"would close {d.jid}: {d.why}")
+            for d in held:
+                print(f"held back {d.jid} [{d.guardrail}]: {d.why}")
+            print(f"close-gone: open {counts['open']}, gone {counts['gone']}, "
+                  f"{'closed now' if args.write else 'would close'} {len(closed) if args.write else len(would)}, "
+                  f"gone but held back {len(held)}"
+                  + (f" ({', '.join(f'{k} {n}' for k, n in sorted(_tally(held).items()))})" if held else ""))
+            if left:
+                print("still possibly closed: close one yourself with the command (pick the outcome that fits):")
+        elif left:
             print("gone: nothing was closed. To close one, run the matching command "
-                  "(pick the outcome that fits):")
-            for r in gone:
-                print("  " + live_check.outcome_command(r.jid, home.root))
+                  "(pick the outcome that fits), or use --write --close-gone for the guarded auto-close:")
+        for r in left:
+            print("  " + live_check.outcome_command(r.jid, home.root))
     for pr in problems:
         print(f"warning: {pr}", file=sys.stderr)
     if args.write and rows:
@@ -777,10 +817,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--vault")
     p.set_defaults(func=cmd_check_jd)
 
-    p = sub.add_parser("check-live", help="verify open jobs' postings are still up; never closes anything (dry-run by default)")
+    p = sub.add_parser("check-live", help="verify open jobs' postings are still up; closes only with --write --close-gone, behind guardrails (dry-run by default)")
     p.add_argument("--jid", help="check just this job, e.g. J-042")
     p.add_argument("--json", action="store_true")
     p.add_argument("--write", action="store_true", help="set live / live_checked on the job notes (default: dry-run)")
+    p.add_argument("--close-gone", action="store_true",
+                   help="also close pre-apply jobs confirmed gone twice (404 + live board + not a mass event); "
+                        "without --write it only shows what it would close")
     p.add_argument("--workspace", help="deprecated; use --home")
     p.add_argument("--home", help="career home: the vault root (or an old-style workspace)")
     p.add_argument("--vault")

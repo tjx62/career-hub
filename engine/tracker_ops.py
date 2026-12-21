@@ -239,8 +239,10 @@ def _update(vault: Path, jid: str, build) -> tuple[jobnote.Note, jobnote.Note]:
     return before, after
 
 
-def set_status(vault: Path, jid: str, state: str, on_date: str | None = None) -> tuple[str, str]:
-    """Move a job. Returns (old_status, new_status)."""
+def set_status(vault: Path, jid: str, state: str, on_date: str | None = None,
+               next_action: str | None = None, precheck=None) -> tuple[str, str]:
+    """Move a job. Returns (old_status, new_status). ``next_action`` also replaces `next`;
+    ``precheck(note)`` may raise OpsError to refuse (re-checked on the fresh note, under the lock)."""
     if state not in STATUS_ENUM:
         raise OpsError(f"status {state!r} not in enum {STATUS_ENUM} "
                        "(user-decide is a next action, not a status)")
@@ -248,6 +250,8 @@ def set_status(vault: Path, jid: str, state: str, on_date: str | None = None) ->
 
     def build(note):
         f = note.fields
+        if precheck:
+            precheck(note)
         # furthest stage ever seen: what was recorded, what the old status stood for, the new one
         seen = next_reached(f.get("reached") or None, str(f.get("status") or ""))
         ups = {"status": state, "reached": next_reached(seen, state), "updated": today}
@@ -259,6 +263,8 @@ def set_status(vault: Path, jid: str, state: str, on_date: str | None = None) ->
             # reopened: a finished outcome no longer describes the job
             ups["closed"] = None
             ups["outcome"] = None
+        if next_action is not None:
+            ups["next"] = next_action
         return ups
 
     before, _ = _update(vault, jid, build)
