@@ -467,6 +467,23 @@ class CloseGoneTests(VaultBase):
         done, problems = live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)
         self.assertEqual((done, len(problems)), ([], 1))
 
+    def test_failed_close_does_not_restore_stale_history_and_respects_reopen_marker(self):
+        self.seed(25, "J-002")
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        dec = live_check.decide_closes(rows, live_check.load_state(self.home.evidence_dir), self.fetch)
+        url = next(r.url for r in rows if r.jid == "J-002")
+        # a parallel run saw it open again: refused, and the open stays recorded afterwards
+        self.sp.write_text(json.dumps({"J-002": {"live": "open", "url": url}}), encoding="utf-8")
+        self.assertEqual(live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)[0], [])
+        self.assertEqual(json.loads(self.sp.read_text("utf-8"))["J-002"]["live"], "open")
+        # a parallel run already auto-closed and the person reopened it: not closed again
+        self.seed(25, "J-002")
+        st = json.loads(self.sp.read_text("utf-8"))
+        st["J-002"].update({"url": url, "auto_closed": "2026-01-01T00:00:00Z"})
+        self.sp.write_text(json.dumps(st), encoding="utf-8")
+        self.assertEqual(live_check.close_gone(self.vault, self.home.evidence_dir, rows, dec)[0], [])
+        self.assertEqual(self.status("J-002"), "tailored")
+
 
 if __name__ == "__main__":
     unittest.main()

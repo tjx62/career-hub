@@ -301,6 +301,17 @@ def _save_state(evidence_dir: Path, data: dict) -> None:
     os.replace(tmp, sp)
 
 
+def update_state(evidence_dir: Path, mutate) -> None:
+    """Read-modify-write the state file under a cross-process lock, so parallel runs never restore
+    each other's stale snapshot."""
+    sp = state_path(evidence_dir)
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    with jobnote._process_lock(sp):
+        data = load_state(evidence_dir)
+        mutate(data)
+        _save_state(evidence_dir, data)
+
+
 def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None = None,
            now: datetime | None = None) -> list[str]:
     """Write live / live_checked on each note (nothing else) and the per-vault state file, which
@@ -321,20 +332,20 @@ def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None
             written.append(r)
         except tracker_ops.OpsError as e:
             problems.append(f"{r.jid}: not written: {e}")
-    old = load_state(evidence_dir)
-    for r in written:
-        prev = old.get(r.jid) if isinstance(old.get(r.jid), dict) else {}
-        ent = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats, "url": r.url}
-        kept = prev.get("first_gone") if prev.get("url") in (None, r.url) else None   # new URL = new posting
-        if r.live == "gone":
-            ent["first_gone"] = kept or stamp
-        elif r.live == "unknown" and kept:
-            ent["first_gone"] = kept
-        if prev.get("auto_closed"):
-            ent["auto_closed"] = prev["auto_closed"]
-            ent["closed_from"] = prev.get("closed_from", "")
-        old[r.jid] = ent
-    _save_state(evidence_dir, old)
+    def mutate(old):
+        for r in written:
+            prev = old.get(r.jid) if isinstance(old.get(r.jid), dict) else {}
+            ent = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats, "url": r.url}
+            kept = prev.get("first_gone") if prev.get("url") in (None, r.url) else None  # new URL = new posting
+            if r.live == "gone":
+                ent["first_gone"] = kept or stamp
+            elif r.live == "unknown" and kept:
+                ent["first_gone"] = kept
+            if prev.get("auto_closed"):
+                ent["auto_closed"] = prev["auto_closed"]
+                ent["closed_from"] = prev.get("closed_from", "")
+            old[r.jid] = ent
+    update_state(evidence_dir, mutate)
     return problems
 
 
@@ -470,7 +481,6 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
     stamp = now_dt.strftime(STAMP)
     by = {r.jid: r for r in rows}
     done, problems = [], []
-    state = load_state(evidence_dir)
     for jid, d in decisions.items():
         if not d.close:
             continue
@@ -481,8 +491,9 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
             if f.get("status") != r.status or str(f.get("url") or "") != r.url or f.get("live_pin") == "keep" \
                     or f.get("live") != "gone":
                 raise tracker_ops.OpsError("note changed during the check; rerun check-live")
-            h = _hours_since(_entry(load_state(evidence_dir), r).get("first_gone"), now_dt)
-            if h is None or h < MIN_GONE_HOURS:                  # a parallel run saw it open again
+            ent = _entry(load_state(evidence_dir), r)
+            h = _hours_since(ent.get("first_gone"), now_dt)
+            if ent.get("auto_closed") or h is None or h < MIN_GONE_HOURS:   # a parallel run changed it
                 raise tracker_ops.OpsError("gone history changed during the check; rerun check-live")
         nxt = (f"auto-closed {today}: posting gone (check-live, confirmed twice); "
                f"reopen with: {reopen_command(jid, r.status)}")
@@ -491,9 +502,10 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
         except tracker_ops.OpsError as e:
             problems.append(f"{jid}: not closed: {e}")
             continue
-        ent = state.get(jid) if isinstance(state.get(jid), dict) else {}
-        ent.update({"auto_closed": stamp, "closed_from": r.status})
-        state[jid] = ent
+        def mark(data, jid=jid, r=r):
+            ent = data.get(jid) if isinstance(data.get(jid), dict) else {}
+            ent.update({"auto_closed": stamp, "closed_from": r.status})
+            data[jid] = ent
+        update_state(evidence_dir, mark)
         done.append((jid, r.status, reopen_command(jid, r.status, home_root)))
-    _save_state(evidence_dir, state)
     return done, problems
