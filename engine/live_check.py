@@ -20,7 +20,7 @@ from engine import jobnote, schema, tracker_ops
 from engine.posting_hygiene import ALLOWED_HOSTS
 
 TIMEOUT = 15
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 32 * 1024 * 1024       # some Ashby board lists pass 10 MB
 USER_AGENT = "career-hub-check-live/1 (job posting liveness check)"
 STATE_FILE = "live-check.json"
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
