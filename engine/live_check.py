@@ -104,8 +104,8 @@ def _classify_workday(host: str, segs: list[str]) -> Target:
     if not m:
         return bad
     tenant = m.group(1)
-    if segs and _WD_LOCALE.match(segs[0]) and len(segs) > 1:
-        segs = segs[1:]
+    if len(segs) > 2 and segs[1] not in ("job", "details") and _WD_LOCALE.match(segs[0]):
+        segs = segs[1:]                                   # a leading locale; a site may itself look like one
     if len(segs) < 3 or segs[1] not in ("job", "details"):
         return bad
     site, tail = segs[0], segs[2:]

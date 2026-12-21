@@ -152,6 +152,10 @@ class WorkdayTests(unittest.TestCase):
         d = classify("https://fixco.wd12.myworkdayjobs.com/en/Careers/details/Platform-Engineer_R-100")
         self.assertEqual(d.api_url, "https://fixco.wd12.myworkdayjobs.com/wday/cxs/fixco/Careers/job/Platform-Engineer_R-100")
         self.assertEqual(classify("https://fixco.wd1.myworkdayjobs.com/Careers/job/Platform-Engineer_R-100").kind, "item")
+        t = classify("https://fixco.wd1.myworkdayjobs.com/us/job/Remote-US/Platform-Engineer_R-100")   # site "us"
+        self.assertIn("/cxs/fixco/us/job/", t.api_url)
+        t = classify("https://fixco.wd1.myworkdayjobs.com/en-US/us/job/Remote-US/Platform-Engineer_R-100")
+        self.assertIn("/cxs/fixco/us/job/", t.api_url)
 
     def test_odd_shapes_are_unknown(self):
         for u in ("https://fixco.wd5.myworkdayjobs.com/en-US/Careers",
