@@ -492,29 +492,31 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
             if f.get("status") != r.status or str(f.get("url") or "") != r.url or f.get("live_pin") == "keep" \
                     or f.get("live") != "gone":
                 raise tracker_ops.OpsError("note changed during the check; rerun check-live")
-            ent = _entry(load_state(evidence_dir), r)
-            h = _hours_since(ent.get("first_gone"), now_dt)
-            if ent.get("auto_closed") not in (None, stamp) or h is None or h < MIN_GONE_HOURS:   # a parallel run changed it
-                raise tracker_ops.OpsError("gone history changed during the check; rerun check-live")
         nxt = (f"auto-closed {today}: posting gone (check-live, confirmed twice); "
                f"reopen with: {reopen_command(jid, r.status)}")
-        def mark(data, jid=jid, r=r):
-            ent = data.get(jid) if isinstance(data.get(jid), dict) else {}
-            ent.update({"auto_closed": stamp, "closed_from": r.status})
-            data[jid] = ent
-
-        def unmark(data, jid=jid):
-            ent = data.get(jid)
-            if isinstance(ent, dict) and ent.get("auto_closed") == stamp:
-                ent.pop("auto_closed", None)
-                ent.pop("closed_from", None)
-        # the marker is durable before the note changes (a reopen can never race past it);
-        # the precheck sees it too, so it ignores our own marker
-        update_state(evidence_dir, mark)
+        # one lock from history validation through the note write (order: state lock, then note lock;
+        # record() never holds the state lock while taking a note lock), so a parallel `open` or an
+        # earlier auto-close cannot slip between the check and the close
+        sp = state_path(evidence_dir)
+        sp.parent.mkdir(parents=True, exist_ok=True)
         try:
-            tracker_ops.set_status(vault, jid, "closed", on_date=today, next_action=nxt, precheck=pre)
+            with jobnote._process_lock(sp):
+                data = load_state(evidence_dir)
+                ent = _entry(data, r)
+                h = _hours_since(ent.get("first_gone"), now_dt)
+                if ent.get("auto_closed"):
+                    raise tracker_ops.OpsError("already auto-closed once; not again")
+                if h is None or h < MIN_GONE_HOURS:
+                    raise tracker_ops.OpsError("gone history changed during the check; rerun check-live")
+                data[jid] = {**ent, "auto_closed": stamp, "closed_from": r.status}
+                _save_state(evidence_dir, data)        # marker durable before the note changes
+                try:
+                    tracker_ops.set_status(vault, jid, "closed", on_date=today, next_action=nxt, precheck=pre)
+                except tracker_ops.OpsError:
+                    data[jid] = ent
+                    _save_state(evidence_dir, data)
+                    raise
         except tracker_ops.OpsError as e:
-            update_state(evidence_dir, unmark)
             problems.append(f"{jid}: not closed: {e}")
             continue
         done.append((jid, r.status, reopen_command(jid, r.status, home_root)))
