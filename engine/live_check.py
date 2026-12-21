@@ -319,21 +319,11 @@ def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None
     result resets it, ``unknown`` leaves it)."""
     stamp = _now(now).strftime(STAMP)
     today = tracker_ops._today(on_date)
-    problems, written = [], []
-    for r in rows:
-        ups = {"live": r.live, "live_checked": today}
+    problems = []
 
-        def build(note, ups=ups, r=r):
-            if str(note.fields.get("url") or "") != r.url:      # edited while we were checking
-                raise tracker_ops.OpsError("URL changed during the check; rerun check-live")
-            return ups
-        try:
-            tracker_ops._update(vault, r.jid, build)
-            written.append(r)
-        except tracker_ops.OpsError as e:
-            problems.append(f"{r.jid}: not written: {e}")
+    # state first: an observed `open` must invalidate the old streak before any other run can close on it
     def mutate(old):
-        for r in written:
+        for r in rows:
             prev = old.get(r.jid) if isinstance(old.get(r.jid), dict) else {}
             ent = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats, "url": r.url}
             kept = prev.get("first_gone") if prev.get("url") in (None, r.url) else None  # new URL = new posting
@@ -346,6 +336,17 @@ def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None
                 ent["closed_from"] = prev.get("closed_from", "")
             old[r.jid] = ent
     update_state(evidence_dir, mutate)
+    for r in rows:
+        ups = {"live": r.live, "live_checked": today}
+
+        def build(note, ups=ups, r=r):
+            if str(note.fields.get("url") or "") != r.url:      # edited while we were checking
+                raise tracker_ops.OpsError("URL changed during the check; rerun check-live")
+            return ups
+        try:
+            tracker_ops._update(vault, r.jid, build)
+        except tracker_ops.OpsError as e:
+            problems.append(f"{r.jid}: not written: {e}")
     return problems
 
 
@@ -493,19 +494,28 @@ def close_gone(vault: Path, evidence_dir: Path, rows: list[Row], decisions: dict
                 raise tracker_ops.OpsError("note changed during the check; rerun check-live")
             ent = _entry(load_state(evidence_dir), r)
             h = _hours_since(ent.get("first_gone"), now_dt)
-            if ent.get("auto_closed") or h is None or h < MIN_GONE_HOURS:   # a parallel run changed it
+            if ent.get("auto_closed") not in (None, stamp) or h is None or h < MIN_GONE_HOURS:   # a parallel run changed it
                 raise tracker_ops.OpsError("gone history changed during the check; rerun check-live")
         nxt = (f"auto-closed {today}: posting gone (check-live, confirmed twice); "
                f"reopen with: {reopen_command(jid, r.status)}")
-        try:
-            tracker_ops.set_status(vault, jid, "closed", on_date=today, next_action=nxt, precheck=pre)
-        except tracker_ops.OpsError as e:
-            problems.append(f"{jid}: not closed: {e}")
-            continue
         def mark(data, jid=jid, r=r):
             ent = data.get(jid) if isinstance(data.get(jid), dict) else {}
             ent.update({"auto_closed": stamp, "closed_from": r.status})
             data[jid] = ent
+
+        def unmark(data, jid=jid):
+            ent = data.get(jid)
+            if isinstance(ent, dict) and ent.get("auto_closed") == stamp:
+                ent.pop("auto_closed", None)
+                ent.pop("closed_from", None)
+        # the marker is durable before the note changes (a reopen can never race past it);
+        # the precheck sees it too, so it ignores our own marker
         update_state(evidence_dir, mark)
+        try:
+            tracker_ops.set_status(vault, jid, "closed", on_date=today, next_action=nxt, precheck=pre)
+        except tracker_ops.OpsError as e:
+            update_state(evidence_dir, unmark)
+            problems.append(f"{jid}: not closed: {e}")
+            continue
         done.append((jid, r.status, reopen_command(jid, r.status, home_root)))
     return done, problems
