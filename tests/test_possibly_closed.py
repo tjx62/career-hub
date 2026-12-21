@@ -44,7 +44,7 @@ class PossiblyClosed(unittest.TestCase):
         sec = out.split("## Possibly closed")[1].split("\n## ")[0]
         self.assertIn("J-001", sec)
         self.assertIn("2026-12-18", sec)
-        self.assertIn("`python career.py outcome J-001 withdrew`", sec)
+        self.assertIn("`python career.py outcome J-001 not-selected`", sec)
         self.assertNotIn("J-002", sec)
 
     def test_gone_job_not_in_queue(self):

@@ -54,7 +54,7 @@
 
 | ID | Company | Role | Checked | Close it |
 |---|---|---|---|---|
-| [[J-022 Sample State University - Security Engineer, Product Infrastructure\|J-022]] | Sample State University | Security Engineer, Product Infrastructure | 2026-12-18 | `python career.py outcome J-022 withdrew` |
+| [[J-022 Sample State University - Security Engineer, Product Infrastructure\|J-022]] | Sample State University | Security Engineer, Product Infrastructure | 2026-12-18 | `python career.py outcome J-022 not-selected` |
 
 Excluded per settings/filters: Consulting R Us
 

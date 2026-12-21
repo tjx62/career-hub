@@ -367,7 +367,7 @@ def render_dashboard(ctx: SyncContext, note_names: set[str]) -> str:
                   "|---|---|---|---|---|"]
         for r in sorted(gone, key=lambda r: r.number):
             lines.append(f"| {r.link} | {_company_link(r, note_names)} | {esc(r.role)} | "
-                         f"{esc(r.live_checked) or '?'} | `python career.py outcome {r.id} withdrew` |")
+                         f"{esc(r.live_checked) or '?'} | `python career.py outcome {r.id} not-selected` |")
     # closed jobs just ended (see the Closed view); only settings/filter exclusions are listed
     hidden = [r for r in excluded if r.status == "excluded" or ctx.settings.tier(r.company) == "never"]
     if hidden:
