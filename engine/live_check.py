@@ -253,11 +253,17 @@ def state_path(evidence_dir: Path) -> Path:
 def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None = None) -> list[str]:
     """Write live / live_checked on each note (nothing else) and the per-vault state file."""
     today = tracker_ops._today(on_date)
-    problems = []
+    problems, written = [], []
     for r in rows:
         ups = {"live": r.live, "live_checked": today}
+
+        def build(note, ups=ups, r=r):
+            if str(note.fields.get("url") or "") != r.url:      # edited while we were checking
+                raise tracker_ops.OpsError("URL changed during the check; rerun check-live")
+            return ups
         try:
-            tracker_ops._update(vault, r.jid, lambda note, ups=ups: ups)
+            tracker_ops._update(vault, r.jid, build)
+            written.append(r)
         except tracker_ops.OpsError as e:
             problems.append(f"{r.jid}: not written: {e}")
     sp = state_path(evidence_dir)
@@ -267,7 +273,7 @@ def record(vault: Path, evidence_dir: Path, rows: list[Row], on_date: str | None
             old = {}
     except (OSError, ValueError):
         old = {}
-    for r in rows:
+    for r in written:
         old[r.jid] = {"live": r.live, "checked": today, "reason": r.reason, "ats": r.ats}
     sp.parent.mkdir(parents=True, exist_ok=True)
     tmp = sp.with_name(sp.name + ".tmp")

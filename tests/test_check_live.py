@@ -230,6 +230,16 @@ class VaultRunTests(unittest.TestCase):
         # idempotent second run
         self.assertEqual(self.cli("--write")[0], 0)
 
+    def test_url_changed_during_check_is_not_written(self):
+        rows, _ = live_check.run(self.vault, fetch=self.fetch)
+        f = next((self.vault / "Jobs").glob("J-002 *.md"))
+        jobnote.update_note(f, {"url": "https://boards.greenhouse.io/fixco/jobs/12345"})
+        problems = live_check.record(self.vault, paths.find_home(None, str(self.vault)).evidence_dir, rows)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("J-002", problems[0])
+        self.assertNotIn("live", self.notes()["J-002"].fields)
+        self.assertEqual(self.notes()["J-001"].fields["live"], "open")
+
     def test_fields_registered_in_schema(self):
         self.assertIn("live", schema.FIELD_ORDER)
         self.assertIn("live_checked", schema.FIELD_ORDER)
