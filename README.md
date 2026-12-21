@@ -92,7 +92,7 @@ emails, job lists); the fictional example vault reproduces nearly everything.
 | `report` | KPI row + Pipeline Sankey SVGs for 30d/90d/all (dry-run by default) |
 | `backup` | commit the vault's git repo and push to its private remote; `--init` creates the repo + allowlist `.gitignore`; never force-pushes |
 | `migrate --from <old workspace> --to <vault>` | one-off: old tracker table → job notes (dry-run by default; `--write`; `--undo <ts>`) |
-| `check-live [--jid J-xxx] [--write]` | re-check each open job's employer ATS page; records `live: open/gone/unknown` + `live_checked` on the note (dry-run by default). Closes nothing unless `--write --close-gone` (guardrailed: Greenhouse/Lever 404, live board, not a mass event, gone twice 20 h apart, pre-apply only, no `live_pin: keep`); otherwise `gone` ones appear under "Possibly closed" on the dashboard and leave the queue; you close them with `outcome` |
+| `check-live [--jid J-xxx] [--write] [--hosts]` | re-check each open job's employer ATS page (Greenhouse, Ashby, Lever, Workday; `--hosts` counts the unchecked rest by ATS family); records `live: open/gone/unknown` + `live_checked` on the note (dry-run by default). Closes nothing unless `--write --close-gone` (guardrailed: Greenhouse/Lever 404 (never Workday), live board, not a mass event, gone twice 20 h apart, pre-apply only, no `live_pin: keep`); otherwise `gone` ones appear under "Possibly closed" on the dashboard and leave the queue; you close them with `outcome` |
 | `check-jd`, `render-latex` | posting hygiene firewall; styled LaTeX resume |
 | `check-live` | are tracked postings still open? sets `live:` / `live_checked:` on job notes; `--close-gone` also closes confirmed-gone pre-apply jobs, behind guardrails (dry-run by default) |
 

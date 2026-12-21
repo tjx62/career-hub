@@ -23,7 +23,7 @@ announced in the release notes and keeps a deprecation path.
 
 - `compose`: `4` refused because the job note (J-id from `--jid`, the pick list's name or its
   `output:`) says `jd_flag: flagged`; `--allow-flagged` overrides. `0` built, `1` gate failed.
-- `check-live` (CH-32): records `live` / `live_checked` on job notes. A `live: gone` open job leaves the dashboard queue and shows under "Possibly closed"; closing is `outcome`, except `--write --close-gone` (CH-37), which auto-closes only pre-apply Greenhouse/Lever jobs with a 404, a live board, no mass event, a second gone sighting at least 20 h later and no `live_pin: keep` (reopen: `status J-### <previous>`).
+- `check-live` (CH-32): records `live` / `live_checked` on job notes. A `live: gone` open job leaves the dashboard queue and shows under "Possibly closed"; closing is `outcome`, except `--write --close-gone` (CH-37), which auto-closes only pre-apply Greenhouse/Lever jobs (Workday postings are checked since CH-39 but never auto-close) with a 404, a live board, no mass event, a second gone sighting at least 20 h later and no `live_pin: keep` (reopen: `status J-### <previous>`).
 - `check-jd`: `0` clean, `4` flagged, `1` unverified (a failed fetch, an unknown host). With
   `--json`, stdout is exactly one JSON document (the `evidence:` line and any backup message go
   to stderr); an unverified posting prints `{"verdict": "unverified", "error": ...}` and exits 1.

@@ -29,7 +29,7 @@ URLS = {
     "J-004": "https://jobs.ashbyhq.com/fixboard/zzzz-9999",        # ashby gone (same board)
     "J-005": "https://jobs.lever.co/fixlever/abc-123",             # lever open
     "J-006": "https://jobs.lever.co/fixlever/gone-456",            # lever gone
-    "J-007": "https://fixco.wd5.myworkdayjobs.com/en-US/Careers/job/X_R1",
+    "J-007": "https://fixco.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/X_R1",
     "J-008": "http://boards.greenhouse.io/fixco/jobs/333",         # http
     "J-022": "https://careers.example.com/jobs/1?gh_jid=5",        # employer page
     "J-024": "https://boards.greenhouse.io/fixco/jobs/500",        # 5xx
@@ -72,6 +72,7 @@ class ClassifyTests(unittest.TestCase):
                        ("https://careers.example.com/x?gh_jid=1", "other"),
                        ("https://evilgreenhouse.io/a/jobs/1", "other"),
                        ("https://x.myworkdayjobs.com/en/Site/job/1", "workday"),
+                       ("https://x.wd5.myworkdayjobs.com/en/Site/job/1", "workday"),
                        ("https://boards.greenhouse.io/acme/jobs/notnum", "greenhouse"),
                        ("https://boards.greenhouse.io/a%2f../jobs/1", "greenhouse"),
                        ("https://api.lever.co/v0/postings/acme/abc-123", "other"),
@@ -127,6 +128,86 @@ class JudgeTests(unittest.TestCase):
         t = classify("https://[broken/jobs/123")
         self.assertEqual((t.kind, t.ats), ("", "other"))
         self.assertEqual(classify("https://boards.greenhouse.io:99999/a/jobs/1").kind, "")
+
+
+WD = "https://fixco.wd5.myworkdayjobs.com/en-US/Careers/job/Remote-US/Platform-Engineer_R-100"
+WD_OK = json.dumps({"jobPostingInfo": {"id": "abc", "title": "Platform Engineer", "jobReqId": "R-100",
+                                       "canApply": True, "posted": True, "startDate": "2026-01-01"}}).encode()
+
+
+class WorkdayTests(unittest.TestCase):
+    def verdict(self, fetch, url=WD):
+        return live_check.check_targets({"k": classify(url)}, fetch)["k"]
+
+    def body(self, **kw):
+        info = {"title": "Platform Engineer", "jobReqId": "R-100", "canApply": True, "posted": True}
+        info.update(kw)
+        return json.dumps({"jobPostingInfo": info}).encode()
+
+    def test_classify_shapes(self):
+        api = "https://fixco.wd5.myworkdayjobs.com/wday/cxs/fixco/Careers/job/Remote-US/Platform-Engineer_R-100"
+        for u in (WD, "https://fixco.wd5.myworkdayjobs.com/Careers/job/Remote-US/Platform-Engineer_R-100?x=1"):
+            t = classify(u)
+            self.assertEqual((t.ats, t.kind, t.api_url, t.ident), ("workday", "item", api, "R-100"), u)
+        d = classify("https://fixco.wd12.myworkdayjobs.com/en/Careers/details/Platform-Engineer_R-100")
+        self.assertEqual(d.api_url, "https://fixco.wd12.myworkdayjobs.com/wday/cxs/fixco/Careers/job/Platform-Engineer_R-100")
+        self.assertEqual(classify("https://fixco.wd1.myworkdayjobs.com/Careers/job/Platform-Engineer_R-100").kind, "item")
+
+    def test_odd_shapes_are_unknown(self):
+        for u in ("https://fixco.wd5.myworkdayjobs.com/en-US/Careers",
+                  "https://fixco.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/NoReqId",
+                  "https://fixco.wd5.myworkdayjobs.com/Careers/other/Remote/X_R1",
+                  "https://fixco.wd5.myworkdayjobs.com/Careers/details/a/b/X_R1",
+                  "https://myworkdayjobs.com/Careers/job/Remote/X_R1",
+                  "https://fixco.example.myworkdayjobs.com/Careers/job/Remote/X_R1",
+                  "https://fixco.wd5.myworkdayjobs.com/Careers/job/../X_R1",
+                  "http://fixco.wd5.myworkdayjobs.com/Careers/job/Remote/X_R1"):
+            t = classify(u)
+            self.assertEqual(t.kind, "", u)
+            self.assertTrue(t.reason)
+        self.assertEqual(self.verdict(lambda u: self.fail("must not fetch"),
+                                      "https://fixco.wd5.myworkdayjobs.com/en-US/Careers").live, "unknown")
+
+    def test_open_gone_and_unknown(self):
+        asked = []
+
+        def ok(u):
+            asked.append(u)
+            return 200, WD_OK
+        v = self.verdict(ok)
+        self.assertEqual((v.live, v.definite), ("open", False))
+        self.assertIn("/wday/cxs/fixco/Careers/job/Remote-US/Platform-Engineer_R-100", asked[0])
+        v = self.verdict(lambda u: (404, b""))
+        self.assertEqual((v.live, v.definite), ("gone", False))      # never definite: Workday is not auto-closable
+        for fetch in (lambda u: (500, b""), lambda u: (429, b""), lambda u: (302, b""), lambda u: (403, b""),
+                      mock.Mock(side_effect=FetchError("HTTP 503")), mock.Mock(side_effect=FetchError("timeout")),
+                      lambda u: (200, b"<html>"), lambda u: (200, b"[]"), lambda u: (200, b"{}"),
+                      lambda u: (200, b'{"jobPostingInfo": {}}'), lambda u: (200, b'{"jobPostingInfo": []}')):
+            self.assertEqual(self.verdict(fetch).live, "unknown")
+
+    def test_wrong_posting_is_unknown_and_id_quirks_are_tolerated(self):
+        self.assertEqual(self.verdict(lambda u: (200, self.body(jobReqId="R-999"))).live, "unknown")
+        self.assertEqual(self.verdict(lambda u: (200, self.body(jobReqId=5))).live, "unknown")
+        self.assertEqual(self.verdict(lambda u: (200, self.body(jobReqId="R.100"))).live, "open")
+        rep = WD.replace("_R-100", "_R-100-2")
+        self.assertEqual(self.verdict(lambda u: (200, self.body()), rep).live, "open")
+
+    def test_closed_markers_only_when_unambiguous(self):
+        self.assertEqual(self.verdict(lambda u: (200, self.body(endDate="2020-01-01"))).live, "gone")
+        self.assertEqual(self.verdict(lambda u: (200, self.body(canApply=False, posted=False))).live, "gone")
+        for kw in ({"canApply": False}, {"endDate": "2999-01-01"}, {"endDate": "soon"}, {"endDate": 5}):
+            self.assertEqual(self.verdict(lambda u, kw=kw: (200, self.body(**kw))).live, "open", kw)
+
+    def test_hosts_by_family(self):
+        rows = [live_check.Row(f"J-{i}", "c", "r", "x", live, "", url) for i, (live, url) in enumerate([
+            ("unknown", "https://jobs.smartrecruiters.com/Acme/1"), ("unknown", "https://acme.icims.com/jobs/1"),
+            ("unknown", "https://acme.icims.com/jobs/2"), ("unknown", "https://careers.example.com/a"),
+            ("unknown", "https://[broken"), ("open", "https://acme.icims.com/jobs/3")])]
+        got = live_check.unknown_hosts(rows)
+        self.assertEqual(got["icims"], {"icims": 2})                  # no tenant subdomain is listed
+        self.assertEqual(got["smartrecruiters"], {"smartrecruiters": 1})
+        self.assertEqual(got["custom"], {"careers.example.com": 1})
+        self.assertEqual(got["invalid"], {"": 1})
 
 
 class VaultBase(unittest.TestCase):
@@ -207,6 +288,16 @@ class VaultRunTests(VaultBase):
         d = json.loads(out)
         self.assertEqual(d["counts"], {"open": 3, "gone": 3, "unknown": 4})
         self.assertEqual(len(d["close_commands"]), 3)
+        self.assertEqual(sum(sum(h.values()) for h in d["unknown_hosts"].values()), 4)
+
+    def test_hosts_flag_prints_families_without_company_or_role(self):
+        rc, out, _ = self.cli("--hosts")
+        self.assertEqual(rc, 0)
+        self.assertIn("unknown by ATS family", out)
+        self.assertIn("workday: 1", out)
+        self.assertIn("careers.example.com 1", out)
+        tail = out.split("unknown by ATS family")[1]
+        self.assertNotIn("Example Cloud Co", tail)
 
     def test_write_sets_only_the_two_fields_and_never_closes(self):
         before_notes, before_raw = self.notes(), self.raw()
@@ -365,6 +456,13 @@ class CloseGoneTests(VaultBase):
     def test_ashby_list_absence_never_closes(self):
         self.seed(25, "J-004")
         self.assertHeld("J-004", "signal")
+
+    def test_workday_gone_never_closes(self):
+        self.seed(25, "J-007")                                     # even gone twice, 20 h apart
+        self.over = {"/X_R1": (404, b"")}
+        out = self.assertHeld("J-007", "signal", "Workday never auto-closes")
+        self.assertEqual(self.notes()["J-007"].fields["live"], "gone")   # still Possibly closed
+        self.assertIn("python career.py outcome J-007", out)
 
     def test_errors_never_close(self):
         self.seed(25, "J-002")
