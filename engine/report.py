@@ -15,6 +15,10 @@ estimate (``found_estimated``, set by ``career migrate`` from the tracker's file
 left out of the 30/90-day windows: a guessed date would put a whole backlog on one day and make
 "last 30 days" a statement nobody observed. The card says how many were left out; they stay in
 "All time", which does not depend on dates.
+
+By source: the same KPIs per ``source`` (how the job entered: ingest, manual, referral; notes
+without one count as ``unset``), all time. The card shows it only when the vault has jobs from
+more than one source: a single row compares nothing.
 """
 from __future__ import annotations
 
@@ -130,6 +134,26 @@ def kpis(rows) -> Kpis:
         if kind == "active":
             k.in_flight += 1
     return k
+
+
+SOURCE_ORDER = (*schema.SOURCE_ENUM, "unset")
+
+
+def by_source(rows) -> list[tuple[str, Kpis]]:
+    """(source, KPIs) for each source that has jobs, in SOURCE_ORDER; unknown values count as unset."""
+    groups: dict[str, list] = {}
+    for r in rows:
+        s = (getattr(r, "source", "") or "").strip().lower()
+        groups.setdefault(s if s in schema.SOURCE_ENUM else "unset", []).append(r)
+    return [(s, kpis(groups[s])) for s in SOURCE_ORDER if s in groups]
+
+
+def source_table(groups: list[tuple[str, Kpis]]) -> list[str]:
+    head = ["Source", "Found", "Applied", *(c[0] for c in kpi_cells(Kpis()))]
+    out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for s, k in groups:
+        out.append("| " + " | ".join([s, str(k.found), str(k.applied), *(c[1] for c in kpi_cells(k))]) + " |")
+    return out
 
 
 def kpi_cells(k: Kpis) -> list[tuple[str, str, str]]:
@@ -400,6 +424,11 @@ def render_card(rows, today: date, review_note: bool = False) -> str:
         if days == 30 and k.applied:
             lines += [">", "> *Young cohort: recent applications are still resolving, so these rates "
                       "will keep moving.*"]
+        lines.append("")
+    groups = by_source(rows)
+    if len(groups) > 1:
+        lines.append("> [!abstract]- By source · all time")
+        lines += ["> " + ln for ln in source_table(groups)]
         lines.append("")
     return "\n".join(lines)
 

@@ -54,6 +54,9 @@ hand-edit), swap block ids in `Resume/tailored/*.md`, and work the pipeline.
 > one, nothing finds jobs for you: you add each posting by hand with
 > `python career.py add --company ... --role ... --comp ... --lane ... --url ...`, then move it
 > along with `status` and `outcome`.
+>
+> Every way of getting jobs in (by hand, alert emails, board watching, yours) is written up in
+> **[docs/intake/](docs/intake/README.md)**, along with the steps they all share. Contributions welcome.
 
 > Full walkthrough (with expected output): **[docs/onboarding.md](docs/onboarding.md)**
 
@@ -126,7 +129,7 @@ auto-commit (set `[backup] auto_commit = false` in `.career/config.toml` to stop
 | Engine, templates, docs, example persona | **this repo** | no personal data, ever |
 
 Details: **[docs/where-data-lands.md](docs/where-data-lands.md)** · architecture:
-**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)** · outside agents: **[docs/agent-contracts.md](docs/agent-contracts.md)**
+**[docs/architecture.md](docs/architecture.md)** · privacy: **[docs/privacy.md](docs/privacy.md)** · outside agents: **[docs/agent-contracts.md](docs/agent-contracts.md)** · intake methods: **[docs/intake/](docs/intake/README.md)**
 
 ## Safety rules (enforced, not aspirational)
 

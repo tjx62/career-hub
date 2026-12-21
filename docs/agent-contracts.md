@@ -6,12 +6,18 @@ announced in the release notes and keeps a deprecation path.
 
 ## Commands and flags
 
-- `add --company --role --comp --lane --url [--status --next --notes --force --no-sync]`
+- `add --company --role --comp --lane --url [--status --next --notes --force --source --seen-at --no-sync]`
+  `--source ingest|manual|referral` (default `manual`) is recorded as the note's `source`; anything an
+  agent finds from a feed is `ingest`. `--seen-at <http(s) URL>` is the discovery link (alert,
+  aggregator) and lands in `sightings`.
   (`--workspace` still works but is deprecated: use `--home` or `$CAREER_VAULT`). `--no-sync` does nothing.
   Quote money with single quotes (`--comp '$170-195K'`): a shell expands `$170`.
 - `status J-nnn <state>`, `outcome J-nnn <value>|--clear`, `sync-vault [--write]`, `report`,
   `check`, `compose`, `verify`, `render-latex`, `backup`, `migrate`, and read-only `next-id`.
-- `add` refuses (exit 1, reason on stderr): a duplicate (`dedupe: J-nnn already covers ...`), an
+- `add` with `--seen-at` on a job it already has does not refuse: it records the link in that
+  note's `sightings` and exits `0` with exactly one stdout line, `folded into J-nnn: recorded
+  sighting <url>` or `folded into J-nnn: sighting already recorded` (re-running is safe).
+- `add` refuses (exit 1, reason on stderr): a duplicate without `--seen-at` (`dedupe: J-nnn already covers ...`), an
   excluded employer (`never_work_for`, unless `--force`), a missing or malformed
   `Career Settings.md` (**fail closed**: exclusions never silently stop applying), an unreadable
   or schema-invalid note anywhere in `Jobs/`, and a legacy workspace whose tracker has not been
@@ -48,9 +54,30 @@ form only.
 
 ## State files (agent-owned, never in the vault)
 
-`ingest-state.json` = `{"processed_thread_ids": {thread_id: status}, "last_run": ...}` and
-`ats-board-state.json` = `{"boards": ..., "loaded_boards": ..., "last_run": ...}` live in the state
-dir. The engine only moves them (`migrate` copies them byte for byte and warns when a file lacks
+Two files live in the state dir:
+
+```json
+{"processed_thread_ids": {"<thread id>": {"status": "processed", "classified": "2026-01-05", "note": "<why>"}},
+ "last_run": "2026-01-05T06:00:00"}
+```
+
+`ingest-state.json`: one entry per alert thread the agent has seen, with its verdict (`status`,
+one of `processed`, `handled`, `excluded`, `non-alert`), the date it was classified and a short
+reason, so a thread is never parsed twice. `processed_thread_ids` is always an object, never a
+list.
+
+```json
+{"boards": {"gh/example-co": {"4012345": "Security Engineer"}, "ab/sample-labs": {"a1b2c3": "Platform Engineer"}},
+ "loaded_boards": ["gh/example-co", "ab/sample-labs"],
+ "last_run": "2026-01-05 06:00"}
+```
+
+`ats-board-state.json`: `boards` maps `<kind>/<board slug>` (`gh` Greenhouse, `ab` Ashby) to the
+openings seen there (posting id -> title); `loaded_boards` lists the boards that have been
+fetched at least once, so a newly added board's existing openings count as already seen, not as
+new.
+
+The engine only moves these files (`migrate` copies them byte for byte and warns when a file lacks
 those keys); the agent that owns a file validates it when it reads it.
 
 ## Private-data rules

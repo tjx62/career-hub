@@ -32,7 +32,10 @@ owner: user
 `normalized-company | normalized-title | ATS-URL`
 
 - Same employer+role+URL = **one job note**: `add` refuses the second one (`dedupe: J-nnn already
-  covers ...`); fold the new sighting into that note's body or `sightings` yourself.
+  covers ...`). Pass `--seen-at <where you found it>` and `add` folds instead: it records that link
+  in the existing note's `sightings` and exits 0 (`folded into J-nnn`).
+- Say how a posting reached you with `--source ingest|manual|referral` (default `manual`);
+  `career report` breaks the pipeline down by it.
 - Same employer+role at a *different* URL is added with a warning; check it is not the same req.
 - `J-###` ids are never recycled (`career next-id` shows the next one).
 - The same LinkedIn posting id on two notes is not checked automatically: search the vault for it.

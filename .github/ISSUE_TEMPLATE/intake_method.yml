@@ -1,0 +1,57 @@
+name: New intake method
+description: Propose a way to get job postings into career hub (see docs/intake/README.md)
+labels: ["intake"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing how you find jobs! Every method has to end in the intake contract
+        in `docs/intake/README.md` (policy gate, then employer URL, then `check-jd --write`, then `add`).
+
+        **Do not paste** real inbox addresses, credentials, job lists, comp numbers or employer
+        target lists. Use fictional examples (`example.com`, `Example Co`).
+  - type: input
+    id: name
+    attributes:
+      label: Method name
+      placeholder: RSS feed watcher
+    validations:
+      required: true
+  - type: textarea
+    id: finds
+    attributes:
+      label: What it finds, and from where
+    validations:
+      required: true
+  - type: textarea
+    id: needs
+    attributes:
+      label: What a user needs (accounts, tools, agent, schedule)
+    validations:
+      required: true
+  - type: textarea
+    id: run
+    attributes:
+      label: Each run, step by step
+      description: How it reaches the intake contract, and what state it keeps to avoid repeats.
+    validations:
+      required: true
+  - type: textarea
+    id: engine
+    attributes:
+      label: Engine changes it would need (if any)
+      description: For example a new `add` flag or a new state file shape.
+  - type: dropdown
+    id: maturity
+    attributes:
+      label: Maturity
+      options: [proposed, experimental, in use]
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-personal-data
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed real addresses, credentials, job lists, comp numbers and target employers.
+          required: true

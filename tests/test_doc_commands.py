@@ -19,6 +19,7 @@ CMD = re.compile(r"python career\.py\b([^`\n]*)")
 def doc_files() -> list[Path]:
     out = [REPO / "README.md", REPO / "AGENTS.md", REPO / "CLAUDE.md"]
     out += sorted((REPO / "docs").glob("*.md"))
+    out += sorted((REPO / "docs" / "intake").rglob("*.md"))
     for sub in ("templates", "examples", "skills"):
         out += sorted(p for p in (REPO / sub).rglob("*.md"))
     return [p for p in out if p.is_file() and p.relative_to(REPO).as_posix() not in HISTORICAL]
