@@ -35,12 +35,11 @@ def _host_ok(host: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in ALLOWED_HOSTS)
 
 
-class _Redirect(urllib.request.HTTPRedirectHandler):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API endpoints never need a redirect; following one could land on an unrelated posting."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        p = urlparse(newurl)
-        if p.scheme != "https" or not _host_ok(p.hostname or ""):
-            raise FetchError(f"redirect off the allowlist: {p.hostname}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        raise FetchError(f"redirect to {urlparse(newurl).hostname} not followed")
 
 
 def default_fetch(url: str) -> tuple[int, bytes]:
@@ -49,7 +48,7 @@ def default_fetch(url: str) -> tuple[int, bytes]:
     if p.scheme != "https" or not _host_ok(p.hostname or ""):
         raise FetchError(f"not an allowlisted https URL: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    opener = urllib.request.build_opener(_Redirect)
+    opener = urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(req, timeout=TIMEOUT) as resp:
             data = resp.read(MAX_BYTES + 1)
@@ -83,8 +82,12 @@ def _unchecked(ats: str, reason: str) -> Target:
 
 
 def classify(url: str) -> Target:
-    p = urlparse((url or "").strip())
-    host = (p.hostname or "").lower()
+    try:
+        p = urlparse((url or "").strip())
+        host = (p.hostname or "").lower()
+        p.port                                            # noqa: B018 - a bad port raises here
+    except ValueError:
+        return _unchecked("other", "malformed URL: check by hand")
     if p.scheme != "https":
         return _unchecked("other", "not an https URL: check by hand")
     if not _host_ok(host):
@@ -143,8 +146,11 @@ def _judge_item(t: Target, status: int, body: bytes) -> Verdict:
     if status != 200:
         return Verdict("unknown", f"unexpected HTTP {status}")
     data = _json(body)
-    if not isinstance(data, dict) or not data.get("id"):
+    if not isinstance(data, dict) or isinstance(data.get("id"), bool) \
+            or not isinstance(data.get("id"), (str, int)):
         return Verdict("unknown", "could not parse the answer")
+    if str(data["id"]).lower() != t.ident.lower():
+        return Verdict("unknown", "answer is for a different posting")
     return Verdict("open", "posting is up")
 
 
@@ -153,7 +159,8 @@ def _judge_ashby(t: Target, status: int, body: bytes) -> Verdict:
         return Verdict("unknown", f"board list answered HTTP {status}")
     data = _json(body)
     jobs = data.get("jobs") if isinstance(data, dict) else None
-    if not isinstance(jobs, list) or not all(isinstance(j, dict) for j in jobs):
+    if not isinstance(jobs, list) or not all(isinstance(j, dict) and isinstance(j.get("id"), str) and j["id"]
+                                              for j in jobs):
         return Verdict("unknown", "could not parse the board list")
     if any(str(j.get("id", "")).lower() == t.ident.lower() for j in jobs):
         return Verdict("open", "listed on the board")

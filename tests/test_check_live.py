@@ -38,7 +38,7 @@ def fake_fetch_factory(calls):
     def fetch(url):
         calls.append(url)
         if url.endswith("/jobs/111"):
-            return 200, OK_ITEM
+            return 200, json.dumps({"id": 111}).encode()
         if url.endswith("/jobs/222"):
             return 404, b""
         if url.endswith("/jobs/500"):
@@ -46,7 +46,7 @@ def fake_fetch_factory(calls):
         if "posting-api/job-board/fixboard" in url:
             return 200, ASHBY_LIST
         if url.endswith("/abc-123"):
-            return 200, OK_ITEM
+            return 200, json.dumps({"id": "abc-123"}).encode()
         if url.endswith("/gone-456"):
             return 404, b""
         raise AssertionError(f"unexpected request {url}")
@@ -101,12 +101,25 @@ class JudgeTests(unittest.TestCase):
             with self.assertRaises(FetchError):
                 live_check.default_fetch(u)
 
-    def test_redirect_off_allowlist_is_refused(self):
-        h = live_check._Redirect()
+    def test_redirects_are_not_followed(self):
         with self.assertRaises(FetchError):
-            h.redirect_request(mock.Mock(), None, 302, "x", {}, "https://evil.example.com/x")
-        with self.assertRaises(FetchError):
-            h.redirect_request(mock.Mock(), None, 302, "x", {}, "http://boards.greenhouse.io/x")
+            live_check._NoRedirect().redirect_request(mock.Mock(), None, 302, "x", {},
+                                                      "https://jobs.lever.co/unrelated/missing")
+
+    def test_wrong_or_malformed_answers_are_unknown(self):
+        gh = "https://boards.greenhouse.io/a/jobs/123"
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": 999}')).live, "unknown")
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": 123}')).live, "open")
+        self.assertEqual(self.verdict(gh, lambda u: (200, b'{"id": true}')).live, "unknown")
+        ash = "https://jobs.ashbyhq.com/a/x"
+        for body in (b'{"jobs":[{}]}', b'{"jobs":[{"id":null}]}', b'{"jobs":[{"id":5}]}'):
+            self.assertEqual(self.verdict(ash, lambda u, b=body: (200, b)).live, "unknown")
+        self.assertEqual(self.verdict(ash, lambda u: (200, b'{"jobs": []}')).live, "gone")
+
+    def test_malformed_url_is_unknown_not_a_crash(self):
+        t = classify("https://[broken/jobs/123")
+        self.assertEqual((t.kind, t.ats), ("", "other"))
+        self.assertEqual(classify("https://boards.greenhouse.io:99999/a/jobs/1").kind, "")
 
 
 class VaultRunTests(unittest.TestCase):
