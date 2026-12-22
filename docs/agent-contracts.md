@@ -33,6 +33,8 @@ announced in the release notes and keeps a deprecation path.
 - `check-jd`: `0` clean, `4` flagged, `1` unverified (a failed fetch, an unknown host). With
   `--json`, stdout is exactly one JSON document (the `evidence:` line and any backup message go
   to stderr); an unverified posting prints `{"verdict": "unverified", "error": ...}` and exits 1.
+  Only `--write` records a verdict (clean or flagged). Before the note exists, `add` applies it if the
+  scanned URL (the positional one, also with `--file`) is the job's `--url`; `add` prints `jd_flag: <value>`.
 - `check`: `0` fine, `3` the dashboard is stale (job notes or `Career Settings.md` changed
   since it was generated), `1` a job note is unreadable/invalid or ids clash. Lines that agents
   may match on: `vault-mirror: fresh`, `vault-mirror: STALE (run sync-vault --write, then check)`, and

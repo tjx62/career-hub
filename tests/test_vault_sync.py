@@ -155,6 +155,12 @@ class VaultSyncTests(unittest.TestCase):
         out = vs.render_dashboard(load(self.vault, self.state), set())
         self.assertNotIn("@", out)
 
+    def test_company_block_dry_run_reports_unchanged_when_identical(self):
+        block = f"{vs.BEGIN}\nX\n{vs.END}"
+        text = f"# Co\n\n{block}\n"
+        self.assertEqual(vs.apply_company_block(text, block), (text, "unchanged"))
+        self.assertEqual(vs.apply_company_block(text, block.replace("X", "Y"))[1], "updated")
+
     def test_company_block_wraps_and_is_replaceable(self):
         block = vs.render_company_block(self.ctx, "Example Cloud Co")
         self.assertTrue(block.startswith(vs.BEGIN))
@@ -163,7 +169,7 @@ class VaultSyncTests(unittest.TestCase):
         new_text, what = vs.apply_company_block(note, block)
         self.assertEqual(what, "wrapped")
         again, what2 = vs.apply_company_block(new_text, block)
-        self.assertEqual(what2, "updated")
+        self.assertEqual(what2, "unchanged")
         self.assertEqual(again.count(vs.BEGIN), 1)
 
     def test_company_block_shows_applied_date_and_outcome(self):

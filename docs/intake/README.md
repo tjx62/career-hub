@@ -20,7 +20,8 @@ A method may find postings any way it likes. Before a job note exists, it must:
    Lever, Workday, a company careers portal). Aggregator and alert links are only how you found
    it. If no employer link exists, the posting stays *pending*. Don't add the aggregator link.
 3. **Scan before adding.** Run `python career.py next-id`, then
-   `python career.py check-jd <employer URL> --jid <that id> --write` (offline: `--file page.html`).
+   `python career.py check-jd <employer URL> --jid <that id> --write` (offline: add `--file page.html`,
+   keeping the URL). `--write` on every scan, or a clean result is not recorded.
    Exit codes: `0` clean, `4` flagged (still add; hand-write that application), `1` unverified
    (still add; scan again before tailoring). A failed scan is never treated as clean.
 4. **Add, saying where it came from.**

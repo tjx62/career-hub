@@ -45,17 +45,21 @@ For each candidate posting:
 2. **Canonical URL.** `--url` must be the employer's own ATS page. Aggregator and alert links are
    discovery only: find the employer link. If you cannot, say so instead of adding the aggregator link.
 3. **Hygiene scan.** `python career.py next-id`, then
-   `python career.py check-jd <ATS-URL> --jid <that id> --write` (offline copy: `--file page.html`).
-   **Always pass `--write`**: the engine records the verdict (and saves the evidence), so it lives in
-   the vault and not in your memory. Once the note exists its `jd_flag` property is the single source
-   of truth (`clean`, `flagged`, `unverified`); scanned before `add`, the verdict is held in state
-   and `add` applies it to the new note. Exit 0 clean. Exit 4 flagged: still add, mark it FLAGGED
+   `python career.py check-jd <ATS-URL> --jid <that id> --write`. For an offline copy (Workday, a host
+   the scanner cannot fetch) pass the posting URL too:
+   `python career.py check-jd <ATS-URL> --file page.html --jid <that id> --write`.
+   **Always pass `--write` on the first scan, whatever the verdict turns out to be**: without it
+   nothing is recorded, a clean result included. Once the note exists its `jd_flag` property is the
+   single source of truth (`clean`, `flagged`, `unverified`); scanned before `add`, the verdict is held
+   in state and `add` applies it to the new note, only if the scan's URL is the job's `--url` (a
+   mismatch, or a clean offline scan with no URL, leaves `unverified` with a warning). Exit 0 clean. Exit 4 flagged: still add, mark it FLAGGED
    (the note says `jd_flag: flagged`; the Dashboard shows `hand-write`). Exit 1 unverified (fetch failed
    or host not scannable): still add (`jd_flag: unverified`), mark it UNVERIFIED-SCAN and scan
    again before tailoring. Never treat a failed scan as clean; the engine never turns flagged back
    into clean, only the user does, by hand. Details in
    [references/posting-hygiene.md](references/posting-hygiene.md).
-4. **Add.** Single-quote the comp: double quotes let the shell eat `$170`.
+4. **Add.** Use the same `--url` you scanned; `add` prints the `jd_flag` it recorded.
+   Single-quote the comp: double quotes let the shell eat `$170`.
    `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url <ATS-URL> --source ingest --seen-at <alert-or-aggregator-link>`
    `--source` is `ingest` for anything you found from a feed, `referral` when the user says someone
    referred them, `manual` for a link the user pasted. `--seen-at` is the discovery link (omit it

@@ -109,10 +109,118 @@ class JdFlagCliTests(unittest.TestCase):
         self.cli("check-jd", "--file", str(self.clean), "--jid", jid, "--write")
         self.assertNotEqual(self.flag(jid)[1], "2020-01-01")
 
-    def test_scan_before_add_clean_carries_over(self):
+    URL = "https://boards.example.com/fx1/1"            # what add(1) uses
+
+    def scan_before_add(self, page, *url):
         nid = self.cli("next-id").stdout.strip()
-        self.cli("check-jd", "--file", str(self.clean), "--jid", nid, "--write")
+        r = self.cli("check-jd", *url, "--file", str(page), "--jid", nid, "--write")
+        return nid, r
+
+    def test_scan_before_add_clean_carries_over(self):          # the offline --file path
+        nid, r = self.scan_before_add(self.clean, self.URL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("`add` will apply it", r.stdout)
+        jid, r = self.add()
+        self.assertEqual(jid, nid)
+        self.assertEqual(self.flag(jid)[0], "clean")
+        self.assertIn("jd_flag: clean", r.stdout)
+
+    def test_sync_vault_dry_run_reports_identical_company_blocks_unchanged(self):
+        self.assertEqual(self.cli("sync-vault", "--write").returncode, 0)
+        r = self.cli("sync-vault")
+        lines = [l for l in r.stdout.splitlines() if "Companies/" in l]
+        self.assertTrue(lines, r.stdout)
+        self.assertTrue(all(l.endswith(": unchanged") for l in lines), lines)
+
+    def test_url_match_ignores_tracking_and_apply_suffix(self):
+        self.scan_before_add(self.clean, self.URL + "/apply?utm_source=x")
         self.assertEqual(self.flag(self.add()[0])[0], "clean")
+
+    def test_fragment_routed_postings_are_different_postings(self):
+        base = "https://careers.example.com/#/jobs/"
+        self.assertNotEqual(jdflag.norm_url(base + "100"), jdflag.norm_url(base + "200"))
+        self.assertEqual(jdflag.norm_url(self.URL + "#app"), jdflag.norm_url(self.URL))
+
+    def test_clean_scan_of_another_posting_is_not_applied(self):
+        self.scan_before_add(self.clean, "https://boards.example.com/other/9")
+        jid, r = self.add()
+        self.assertEqual(self.flag(jid)[0], "unverified")
+        self.assertIn("different posting", r.stdout)
+        b = self.cli("backfill-flags", "--write")                # backfill keeps refusing it
+        self.assertIn(f"SKIP {jid}: a saved clean scan is for a different posting", b.stdout)
+        self.assertEqual(self.flag(jid)[0], "unverified")
+
+    def test_flagged_scan_of_another_posting_is_not_applied(self):
+        self.scan_before_add(CANARY, "https://boards.example.com/other/9")
+        jid, r = self.add()
+        self.assertEqual(self.flag(jid)[0], "unverified")
+        self.assertIn("a saved flagged scan is for a different posting", r.stdout)
+
+    def test_flag_for_another_posting_does_not_stick_to_a_later_clean_one(self):
+        self.scan_before_add(CANARY, "https://boards.example.com/other/9")
+        self.scan_before_add(self.clean, self.URL)
+        self.assertEqual(self.flag(self.add()[0])[0], "clean")
+
+    def test_flagged_offline_scan_before_add_survives_a_clean_rescan(self):
+        self.scan_before_add(CANARY, self.URL)
+        self.scan_before_add(self.clean, self.URL)
+        self.assertEqual(self.flag(self.add()[0])[0], "flagged")
+
+    def test_offline_clean_scan_without_url_is_not_applied_and_says_so(self):
+        nid, r = self.scan_before_add(self.clean)
+        self.assertIn("will NOT apply", r.stderr)
+        jid, r = self.add()
+        self.assertEqual(self.flag(jid)[0], "unverified")
+        self.assertIn("no posting URL", r.stdout)
+        self.cli("check-jd", "--file", str(self.clean), "--jid", jid, "--write")   # note exists now
+        self.assertEqual(self.flag(jid)[0], "clean")
+
+    def test_failed_fetch_before_add_is_unverified(self):
+        nid = self.cli("next-id").stdout.strip()
+        r = self.cli("check-jd", self.URL, "--jid", nid, "--write")   # host not in the allowlist
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse((self.evidence() / nid).exists())
+        self.assertEqual(self.flag(self.add()[0])[0], "unverified")
+
+    def test_failed_rescan_voids_a_pending_clean_but_not_a_flag(self):
+        for page, expected in ((self.clean, "unverified"), (CANARY, "flagged")):
+            nid, _ = self.scan_before_add(page, self.URL)
+            r = self.cli("check-jd", self.URL, "--jid", nid, "--write")   # fetch refused
+            self.assertEqual(r.returncode, 1)
+            self.assertEqual(jdflag.judge(self.evidence(), nid, self.URL)[0] or "unverified", expected)
+            shutil.rmtree(self.evidence() / nid)
+
+    def test_older_evidence_is_bound_to_its_source_and_can_be_voided(self):
+        for jid, verdict in (("J-901", "clean"), ("J-902", "flagged")):
+            d = self.evidence() / jid
+            d.mkdir(parents=True)
+            (d / "flags.json").write_text(json.dumps({"verdict": verdict, "source": self.URL}), encoding="utf-8")
+            (d / "verdict.json").write_text(json.dumps({"jd_flag": verdict}), encoding="utf-8")
+        verdict, rejected = jdflag.judge(self.evidence(), "J-902", self.URL + "2")
+        self.assertIsNone(verdict)
+        self.assertTrue(rejected)
+        self.assertTrue(jdflag.void_clean(self.evidence(), "J-901"))
+        self.assertIsNone(jdflag.judge(self.evidence(), "J-901", self.URL)[0])
+
+    def test_dry_run_scan_says_it_was_not_recorded(self):
+        nid = self.cli("next-id").stdout.strip()
+        r = self.cli("check-jd", "--file", str(self.clean), "--jid", nid)
+        self.assertIn("not recorded", r.stderr)
+        self.assertEqual(self.flag(self.add()[0])[0], "unverified")
+
+    def test_clean_scan_of_another_url_does_not_clear_an_existing_note(self):
+        jid, _ = self.add()
+        r = self.cli("check-jd", "https://boards.example.com/other/9", "--file", str(self.clean),
+                     "--jid", jid, "--write")
+        self.assertIn("not the note's url", r.stderr)
+        self.assertEqual(self.flag(jid)[0], "unverified")
+
+    def test_evidence_saved_before_urls_were_kept_is_matched_by_its_source(self):
+        d = self.evidence() / "J-900"
+        d.mkdir(parents=True)
+        (d / "flags.json").write_text(json.dumps({"verdict": "clean", "source": self.URL}), encoding="utf-8")
+        self.assertEqual(jdflag.judge(self.evidence(), "J-900", self.URL)[0], "clean")
+        self.assertIsNone(jdflag.judge(self.evidence(), "J-900", self.URL + "2")[0])
 
     def test_add_without_scan_writes_unverified_explicitly(self):
         jid, _ = self.add()
