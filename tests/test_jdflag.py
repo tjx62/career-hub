@@ -136,6 +136,11 @@ class JdFlagCliTests(unittest.TestCase):
         self.scan_before_add(self.clean, self.URL + "/apply?utm_source=x")
         self.assertEqual(self.flag(self.add()[0])[0], "clean")
 
+    def test_fragment_routed_postings_are_different_postings(self):
+        base = "https://careers.example.com/#/jobs/"
+        self.assertNotEqual(jdflag.norm_url(base + "100"), jdflag.norm_url(base + "200"))
+        self.assertEqual(jdflag.norm_url(self.URL + "#app"), jdflag.norm_url(self.URL))
+
     def test_clean_scan_of_another_posting_is_not_applied(self):
         self.scan_before_add(self.clean, "https://boards.example.com/other/9")
         jid, r = self.add()

@@ -39,7 +39,9 @@ def norm_url(url: str) -> str:
     host = u.netloc.lower().replace("job-boards.", "boards.")
     path = re.sub(r"/(apply|application)$", "", u.path.rstrip("/"))
     query = "&".join(q for q in u.query.split("&") if q and not _TRACKING.match(q.split("=")[0]))
-    return f"{host}{path}?{query}"
+    # some career sites route on the fragment (#/jobs/100); only plain page anchors are noise
+    fragment = "" if u.fragment.lower() in ("app", "apply", "application") else u.fragment
+    return f"{host}{path}?{query}#{fragment}"
 
 
 def matches(scan: Scan, job_url: str) -> bool:
