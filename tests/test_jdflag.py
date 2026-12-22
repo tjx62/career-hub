@@ -185,6 +185,18 @@ class JdFlagCliTests(unittest.TestCase):
             self.assertEqual(jdflag.judge(self.evidence(), nid, self.URL)[0] or "unverified", expected)
             shutil.rmtree(self.evidence() / nid)
 
+    def test_older_evidence_is_bound_to_its_source_and_can_be_voided(self):
+        for jid, verdict in (("J-901", "clean"), ("J-902", "flagged")):
+            d = self.evidence() / jid
+            d.mkdir(parents=True)
+            (d / "flags.json").write_text(json.dumps({"verdict": verdict, "source": self.URL}), encoding="utf-8")
+            (d / "verdict.json").write_text(json.dumps({"jd_flag": verdict}), encoding="utf-8")
+        verdict, rejected = jdflag.judge(self.evidence(), "J-902", self.URL + "2")
+        self.assertIsNone(verdict)
+        self.assertTrue(rejected)
+        self.assertTrue(jdflag.void_clean(self.evidence(), "J-901"))
+        self.assertIsNone(jdflag.judge(self.evidence(), "J-901", self.URL)[0])
+
     def test_dry_run_scan_says_it_was_not_recorded(self):
         nid = self.cli("next-id").stdout.strip()
         r = self.cli("check-jd", "--file", str(self.clean), "--jid", nid)

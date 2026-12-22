@@ -64,18 +64,20 @@ def scans(evidence_dir: Path, jid: str) -> list[Scan]:
 
     out: list[Scan] = []
     latest = load("flags.json")
+    url = latest.get("url")
+    if url is None:          # evidence saved before the url field: a fetched scan's source is its URL
+        source = str(latest.get("source") or "")
+        url = source if source.startswith("https://") else ""
     if latest.get("verdict") in ("clean", "flagged"):
-        url = latest.get("url")
-        if url is None:      # evidence saved before the url field: a fetched scan's source is its URL
-            source = str(latest.get("source") or "")
-            url = source if source.startswith("https://") else ""
         out.append(Scan(latest["verdict"], str(url), bool(latest.get("pre_add"))))
     sticky = load("verdict.json")
     if isinstance(sticky.get("flagged"), list):
         out += [Scan("flagged", str(s.get("url") or ""), bool(s.get("pre_add")))
                 for s in sticky["flagged"] if isinstance(s, dict)]
-    elif sticky.get("jd_flag") == "flagged" or (not out and sticky.get("jd_flag") == "clean"):
-        out.append(Scan(sticky["jd_flag"]))          # older record: no url kept
+    elif sticky.get("jd_flag") == "flagged":         # older record: the posting is the latest scan's
+        out.append(Scan("flagged", str(url)))
+    elif sticky.get("jd_flag") == "clean" and not latest:
+        out.append(Scan("clean"))                    # only when there is no flags.json to overrule it
     return out
 
 
