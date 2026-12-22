@@ -102,6 +102,21 @@ def save_sticky(evidence_dir: Path, jid: str, scan: Scan, prior: list[Scan]) -> 
         encoding="utf-8", newline="\n")
 
 
+def void_clean(evidence_dir: Path, jid: str) -> bool:
+    """A recorded scan failed: the saved clean verdict no longer stands for the next `add`
+    (a fetch failure is never clean). Flagged records stay. True when something was voided."""
+    path = Path(evidence_dir) / jid / "flags.json"
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        if d.get("verdict") != "clean":
+            return False
+    except (OSError, ValueError, AttributeError):
+        return False
+    d["verdict"] = UNVERIFIED
+    path.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return True
+
+
 def why_not(scan: Scan) -> str:
     """Plain words for a scan that `judge` rejected."""
     if scan.url:

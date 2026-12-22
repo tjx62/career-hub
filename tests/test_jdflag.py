@@ -177,6 +177,14 @@ class JdFlagCliTests(unittest.TestCase):
         self.assertFalse((self.evidence() / nid).exists())
         self.assertEqual(self.flag(self.add()[0])[0], "unverified")
 
+    def test_failed_rescan_voids_a_pending_clean_but_not_a_flag(self):
+        for page, expected in ((self.clean, "unverified"), (CANARY, "flagged")):
+            nid, _ = self.scan_before_add(page, self.URL)
+            r = self.cli("check-jd", self.URL, "--jid", nid, "--write")   # fetch refused
+            self.assertEqual(r.returncode, 1)
+            self.assertEqual(jdflag.judge(self.evidence(), nid, self.URL)[0] or "unverified", expected)
+            shutil.rmtree(self.evidence() / nid)
+
     def test_dry_run_scan_says_it_was_not_recorded(self):
         nid = self.cli("next-id").stdout.strip()
         r = self.cli("check-jd", "--file", str(self.clean), "--jid", nid)

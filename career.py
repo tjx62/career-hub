@@ -618,6 +618,11 @@ def cmd_check_jd(args) -> int:
             rep = ph.scan_html(data.decode("utf-8", "replace"), board=kind, source=url)
     except (ph.Unverified, OSError) as exc:
         print(f"UNVERIFIED: {exc}", file=sys.stderr)
+        if args.write and args.jid:
+            merge_legacy_state(ws)
+            if jdflag.void_clean(ws.evidence_dir, args.jid):
+                print(f"jd_flag: the earlier clean scan saved for {args.jid} no longer counts for `add`",
+                      file=sys.stderr)
         if args.json:
             import json
             print(json.dumps({"verdict": "unverified", "error": str(exc)}))

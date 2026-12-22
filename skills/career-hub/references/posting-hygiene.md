@@ -22,7 +22,8 @@ Always scan with `--write`, clean or not. It records the verdict as the job note
 before the note exists, the verdict waits in state and `add` applies it, but only to the posting it
 was made on: the scanned URL must be the job's `--url` (tracking parameters and a trailing `/apply`
 are ignored). Give the URL with `--file` too; a clean offline scan made before the note exists, with
-no URL, is not applied. `add` says why when it skips a saved scan. A flagged note is never
+no URL, is not applied. `add` says why when it skips a saved scan. A later `--write` scan that fails (exit 1) also voids a
+waiting clean verdict. A flagged note is never
 set back to clean by the engine (the user adjudicates, by editing the property). The Dashboard
 queue shows `⚠ hand-write` on flagged jobs, `Jobs.base` has a `jd_flag` column, and `compose`
 refuses to build for a flagged J-id unless `--allow-flagged` (a user decision after review).
