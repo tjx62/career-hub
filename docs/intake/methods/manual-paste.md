@@ -24,7 +24,8 @@ None beyond [../../onboarding.md](../../onboarding.md).
 2. Find the employer's own job-application page. A LinkedIn or aggregator link is where you saw
    it, not the URL to record.
 3. `python career.py next-id` shows the id the job will get (say `J-025`).
-4. `python career.py check-jd "<employer URL>" --jid J-025 --write` (or `--file posting.html` for a saved page).
+4. `python career.py check-jd "<employer URL>" --jid J-025 --write` (for a saved page, keep the URL and
+   add `--file posting.html`).
 5. `python career.py add --company 'Example Co' --role 'Cloud Security Engineer' --comp '$170-195K' --lane cloud --url "<employer URL>" --seen-at "<where you saw it>"`
    (`--source manual` is the default).
 6. If it prints `folded into J-nnn`, you already had the job; the new link is now on that note.

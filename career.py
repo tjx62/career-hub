@@ -212,13 +212,20 @@ def cmd_add(args) -> int:
               f"{vault}; run `career migrate --from <workspace> --to <vault> --write` first "
               "(or point --home at the vault)", file=sys.stderr)
         return 1
+    scan: dict = {}
+
+    def scanned_flag(jid):     # a check-jd verdict saved before the note existed, for this posting only
+        verdict, scan["rejected"] = jdflag.judge(home.evidence_dir, jid, args.url)
+        scan["flag"] = jdflag.merge(jdflag.UNVERIFIED, verdict)
+        return scan["flag"]
+
     try:
         new_id, warnings = tracker_ops.add_job(
             vault, _locks_dir(home, vault), company=args.company, role=args.role, comp=args.comp,
             lane=args.lane, url=args.url, status=args.status, notes=args.notes or "",
             next_action=args.next, settings=settings,
             comp_floor_k=(float(floor) if floor is not None else None), force=args.force,
-            jd_flag_for=lambda jid: jdflag.pending_flag(home.evidence_dir, jid),
+            jd_flag_for=scanned_flag,
             source=args.source, seen_at=args.seen_at)
     except tracker_ops.Folded as f:
         if f.added:
@@ -231,9 +238,14 @@ def cmd_add(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"added {new_id} - {args.company} / {args.role}")
-    if jdflag.pending_flag(home.evidence_dir, new_id) == "flagged":
+    print(f"jd_flag: {scan['flag']}")
+    if scan["flag"] == "flagged":
         print(f"warning: {new_id} was FLAGGED by an earlier check-jd scan: hand-write this application "
               "(Truthful-AI rule)")
+    else:
+        for r in scan["rejected"]:
+            print(f"warning: jd_flag not taken from a saved scan: {jdflag.why_not(r)}. Scan this posting: "
+                  f"python career.py check-jd <posting URL> --jid {new_id} --write")
     for w in warnings:
         print(f"warning: {w}")
     backup_mod.auto_commit(vault, f"career: add {new_id}")
@@ -434,17 +446,31 @@ def cmd_report(args) -> int:
     return 0
 
 
-def _record_flag(args, ws, jid: str, verdict: str) -> None:
+def _record_flag(args, ws, jid: str, scan: "jdflag.Scan", vault) -> None:
     """check-jd --write: put the verdict on the job note (prints one line; never fails the scan).
     No note yet: the saved evidence is the pending verdict, and `add` applies it."""
-    vault = resolve_vault(args, load_config(ws), required=False, home=ws)
     if vault is None:
         return
+    url = jdflag.note_url(vault, jid)
+    if url is not None and not jdflag.matches(scan, url):
+        if scan.verdict != "flagged":
+            print(f"warning: jd_flag not recorded on {jid}: the scanned URL is not the note's url ({url}). "
+                  "Check the --jid", file=sys.stderr)
+            return
+        print(f"warning: the scanned URL is not the url on {jid} ({url}); recording flagged anyway. "
+              "Check the --jid", file=sys.stderr)
+    verdict = scan.verdict
     try:
         old, new = jdflag.set_flag(vault, jid, verdict, touch=True)
     except tracker_ops.OpsError as e:
         if "not found" in str(e):
-            print(f"jd_flag: {jid} has no note yet; the verdict ({verdict}) is saved and `add` will apply it")
+            if scan.url or verdict == "flagged":
+                print(f"jd_flag: {jid} has no note yet; the verdict ({verdict}) is saved and `add` will apply it")
+            else:
+                print(f"warning: jd_flag: {jid} has no note yet and this offline scan has no posting URL, so "
+                      "`add` will NOT apply the clean verdict. Re-run with the URL: "
+                      f"python career.py check-jd <posting URL> --file <page> --jid {jid} --write",
+                      file=sys.stderr)
         else:
             print(f"warning: jd_flag not recorded on {jid}: {e}", file=sys.stderr)
         return
@@ -627,7 +653,10 @@ def cmd_check_jd(args) -> int:
                       "Use a workspace or vault outside it", file=sys.stderr)
                 return 2
         ev = ws.evidence_dir / (args.jid or rep.sha256[:12])
-        prior = jdflag.evidence_verdict(ws.evidence_dir, args.jid) if args.jid else None
+        prior = jdflag.scans(ws.evidence_dir, args.jid) if args.jid else []
+        vault = resolve_vault(args, load_config(ws), required=False, home=ws) if args.jid else None
+        pre_add = vault is None or jdflag.note_url(vault, args.jid) is None
+        scan = jdflag.Scan(rep.verdict, args.url or "", pre_add)
         (ev / ".").mkdir(parents=True, exist_ok=True)
         (ev / ("raw.pdf" if args.file and str(args.file).lower().endswith(".pdf") else "raw.html")
          ).write_bytes(Path(args.file).read_bytes() if args.file else (args.url and data) or b"")
@@ -636,6 +665,7 @@ def cmd_check_jd(args) -> int:
         import json
         (ev / "flags.json").write_text(json.dumps({
             "source": rep.source, "kind": rep.kind, "sha256": rep.sha256,
+            "url": scan.url, "pre_add": scan.pre_add,
             "captured": rep.fetched_at, "verdict": rep.verdict, "scope": rep.scope_note,
             "ai_policy": rep.ai_policy,
             "findings": [f.__dict__ | {"directives": list(f.directives), "phrases": list(f.phrases)}
@@ -650,9 +680,11 @@ def cmd_check_jd(args) -> int:
         print(f"evidence: {ev}", file=sys.stderr if args.json else sys.stdout)
         with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
             if args.jid:
-                jdflag.save_sticky(ws.evidence_dir, args.jid, rep.verdict, prior)
-                _record_flag(args, ws, args.jid, rep.verdict)
+                jdflag.save_sticky(ws.evidence_dir, args.jid, scan, prior)
+                _record_flag(args, ws, args.jid, scan, vault)
             backup_mod.auto_commit(ws.root if ws.is_vault else None, f"career: check-jd {args.jid or rep.sha256[:12]}")
+    elif args.jid:
+        print(f"dry-run: verdict not recorded; add --write to record it for {args.jid}", file=sys.stderr)
 
     return {"clean": 0, "flagged": 4}.get(rep.verdict, 1)
 
@@ -833,7 +865,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_outcome)
 
     p = sub.add_parser("check-jd", help="canary & injection firewall: hygiene-check a posting (dry-run default)")
-    p.add_argument("url", nargs="?", help="posting URL (https, ATS allowlist)")
+    p.add_argument("url", nargs="?", help="posting URL (https, ATS allowlist; with --file: the URL the "
+                                           "page was saved from, so `add` can match the verdict)")
     p.add_argument("--file", help="local posting HTML/PDF (offline path)")
     p.add_argument("--jid", help="tracker id for the evidence folder name")
     p.add_argument("--board", help="force board kind: greenhouse|ashby|lever")

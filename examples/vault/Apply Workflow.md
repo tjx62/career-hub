@@ -9,7 +9,9 @@ One application = the same nine steps. The engine does the formatting; you do th
    only pre-apply jobs confirmed gone twice (see [[Find Jobs]]), and an applied job is never auto-closed:
    you close it with `outcome`).
 2. *(optional)* Write what you learn from the JD in the job's own note (`Jobs/J-xxx …md`,
-   below the properties). JD evidence captured by `check-jd` stays in local machine state.
+   below the properties). JD evidence captured by `check-jd` stays in local machine state. The note's
+   `jd_flag` is `clean`, `flagged` or `unverified`; if unverified, scan before tailoring
+   (`python career.py check-jd "<posting URL>" --jid J-xxx --write --home <vault>`).
 3. **Copy the tailoring template** and write the pick list:
    `Resume/tailored/TEMPLATE.md → Resume/tailored/J-xxx.md`. Cherry-pick block ids from
    `Resume/resume-source.md` (the only resume file you maintain): headline, summary, and

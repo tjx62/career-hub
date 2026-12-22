@@ -21,6 +21,13 @@ owner: user
 
 ## Adding a posting
 
+Scan the posting for hidden instructions first, then add it. `python career.py next-id` shows the id:
+
+    python career.py check-jd "https://boards.example.com/employer/req-1" --jid J-025 --write --home "/path/to/your/vault"
+
+(For a saved page keep the URL and add `--file posting.html`.) `--write` records the verdict, clean or
+flagged, and `add` puts it on the new note as `jd_flag` when you give it the same URL.
+
     python career.py add --company "Employer" --role "Title" --comp '$160-210K' \
         --lane security --url "https://boards.example.com/employer/req-1" --home "/path/to/your/vault"
 

@@ -532,7 +532,8 @@ def apply_company_block(text: str, block_content: str) -> tuple[str, str]:
         if nb != 1 or ne != 1:
             raise CompanyBlockError("multiple managed blocks present")
         pat = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), re.S)
-        return pat.sub(lambda _: block_content, text), "updated"
+        new = pat.sub(lambda _: block_content, text)
+        return new, "unchanged" if new == text else "updated"
     if nb or ne:
         raise CompanyBlockError("stray begin/end marker without its pair")
     if "## Application record" not in text:
@@ -951,8 +952,10 @@ def sync_companies(context: SyncContext, write: bool = False, log: list[str] | N
             continue
         if (new_text == text or what.endswith("(skipped)")
                 or normalise_md(new_text) == normalise_md(text)):     # Obsidian re-padding is not a change
-            log.append(f"OK   Companies/{note.name}: {what or 'already current'}")
+            log.append(f"OK   Companies/{note.name}: {what if what.endswith('(skipped)') else 'unchanged'}")
             continue
+        if what == "unchanged":
+            what = "updated (owner property)"     # the block is current; only the frontmatter changes
         if write:
             try:   # atomic, and refused if the note changed since it was read (never a blind overwrite)
                 out = new_text.replace("\n", "\r\n") if crlf else new_text    # keep the file's own newlines

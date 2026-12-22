@@ -120,12 +120,16 @@ evidence: <state dir>/vaults/<vault id>/jd-evidence/J-025
 ```
 
 For a real posting, pass its URL instead of `--file`
-(`python career.py check-jd "<posting URL>" --jid J-025 --write`); only Greenhouse, Ashby, Lever
-and Workday hosts are fetched, and a failed fetch exits `1` (unverified). Or save the page and use
-`--file posting.html`.
+(`python career.py check-jd "<posting URL>" --jid J-025 --write`); only Greenhouse, Ashby and Lever
+hosts are fetched, and a failed fetch exits `1` (unverified). For Workday or any other host, save the
+page and give both: `python career.py check-jd "<posting URL>" --file posting.html --jid J-025 --write`.
 
-Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch). A
-`flagged` verdict with `--write` saves `<state dir>/vaults/<vault id>/jd-evidence/<jid>/`
+`--write` records the verdict, clean or flagged. Scanning before `add` is fine: `add` puts it on the new
+note when the scanned URL is the job's `--url`. A clean offline scan without the URL is not applied to a
+note added later (the sample above shows the output only).
+
+Exit codes: `0` clean · `4` flagged · `1` unverified (failed/unknown host fetch).
+`--write` saves `<state dir>/vaults/<vault id>/jd-evidence/<jid>/`
 (raw page as `raw.html`/`raw.pdf`, visible/hidden text splits, `flags.json`, human-readable
 `flags.md`; `--jid` must look like `J-042`) in the local state dir (never in the vault) and appends quarantined canary phrases to `.career/canary-phrases.txt`, which the
 composer checks as a read-only guard:
